@@ -47,6 +47,9 @@ public class Destruction : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// Set game over if the rocket is moving too fast
+    /// </summary>
     void OnCollisionEnter(Collision collision)
     {
         if (isDestroyed || collision.relativeVelocity.magnitude < destructionSpeedThreshold)
@@ -59,6 +62,9 @@ public class Destruction : MonoBehaviour
         rocketRigidbody.isKinematic = true;
     }
 
+    /// <summary>
+    /// GUI that holds reference to the Reset screen on rocket crash
+    /// </summary>
     void OnGUI()
     {
         if (!isDestroyed)
@@ -88,6 +94,9 @@ public class Destruction : MonoBehaviour
             messageStyle);
     }
 
+    /// <summary>
+    /// Reset the rocket to its original position, rotation, and state.
+    /// </summary>
     void ResetRocket()
     {
         rocketRigidbody.position = originalPosition;

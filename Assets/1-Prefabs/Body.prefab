@@ -16,6 +16,7 @@ GameObject:
   - component: {fileID: 356323742978605114}
   - component: {fileID: 4437622843900763010}
   - component: {fileID: 9205754780680209377}
+  - component: {fileID: 7149058361243756281}
   m_Layer: 0
   m_Name: Body
   m_TagString: Untagged
@@ -179,6 +180,19 @@ MonoBehaviour:
   seaLevelDensity: 1.225
   scaleHeight: 8500
   baseAltitude: 0
+--- !u!114 &7149058361243756281
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 555072184608402559}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ea6374a6ffa2a40ed930f73ec2b190a6, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::Destruction
+  destructionSpeedThreshold: 10
 --- !u!1001 &3811709776730107008
 PrefabInstance:
   m_ObjectHideFlags: 0
