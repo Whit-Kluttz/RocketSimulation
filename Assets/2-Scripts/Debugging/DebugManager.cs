@@ -15,6 +15,7 @@ public class DebugManager : MonoBehaviour
 
     [Header("Debug Lines")]
     [Min(0.1f)] public float debugLineLength = 5f;
+    [Min(0f)] public float velocityLineTime = 0.05f;
 
     // Start is called once before the first execution of Update after the MonoBehaviour is created
     void Start()
@@ -45,10 +46,19 @@ public class DebugManager : MonoBehaviour
             $"Travel Direction: {travelDir}, Nose Direction: {noseDir}, Relative Air: {relativeAir}");
     }
     
+    /// <summary>
+    /// Draws the rocket's trajectory and relevant vectors for debugging purposes.
+    /// Velocity is drawn in green, nose direction in blue, and relative air direction in red.
+    /// Velocity and nose direction will not be drawn if their magnitude is too small
+    /// </summary>
+    /// <param name="weathercock"></param>
     public void DrawRocketTrajectory(Weathercock weathercock)
     {
         Vector3 origin = weathercock.transform.position;
-        Debug.DrawLine(origin, origin + travelDir * debugLineLength, Color.green);
+        if (velocity.sqrMagnitude > 1e-6f)
+        {
+            Debug.DrawLine(origin, origin + velocity * velocityLineTime, Color.green);
+        }
         Debug.DrawLine(origin, origin + noseDir * debugLineLength, Color.blue);
 
         if (relativeAir.sqrMagnitude > 1e-6f)
