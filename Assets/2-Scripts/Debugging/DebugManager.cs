@@ -13,6 +13,9 @@ public class DebugManager : MonoBehaviour
     [ReadOnly] public Vector3 noseDir;
     [ReadOnly] public Vector3 relativeAir;
 
+    [Header("Debug Lines")]
+    [Min(0.1f)] public float debugLineLength = 5f;
+
     // Start is called once before the first execution of Update after the MonoBehaviour is created
     void Start()
     {
@@ -36,7 +39,21 @@ public class DebugManager : MonoBehaviour
         noseDir = weathercock.noseDir;
         relativeAir = weathercock.relativeAir;
 
+        DrawRocketTrajectory(weathercock);
+
         Debug.Log($"Angle of Attack: {angleOfAttack:F2}°, Velocity: {velocity}, Speed: {speed:F2}, " +
             $"Travel Direction: {travelDir}, Nose Direction: {noseDir}, Relative Air: {relativeAir}");
+    }
+    
+    public void DrawRocketTrajectory(Weathercock weathercock)
+    {
+        Vector3 origin = weathercock.transform.position;
+        Debug.DrawLine(origin, origin + travelDir * debugLineLength, Color.green);
+        Debug.DrawLine(origin, origin + noseDir * debugLineLength, Color.blue);
+
+        if (relativeAir.sqrMagnitude > 1e-6f)
+        {
+            Debug.DrawLine(origin, origin + relativeAir.normalized * debugLineLength, Color.red);
+        }
     }
 }
