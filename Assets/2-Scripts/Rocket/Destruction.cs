@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 public class Destruction : MonoBehaviour
 {
@@ -8,6 +9,10 @@ public class Destruction : MonoBehaviour
     Rigidbody rocketRigidbody;
     Vector3 originalPosition;
     Quaternion originalRotation;
+    bool originalIsKinematic;
+    bool originalManagerEnabled;
+    bool isDestroyed;
+    GUIStyle messageStyle;
 
     void Awake()
     {
@@ -29,18 +34,68 @@ public class Destruction : MonoBehaviour
 
         originalPosition = rocketRigidbody.position;
         originalRotation = rocketRigidbody.rotation;
+        originalIsKinematic = rocketRigidbody.isKinematic;
+        originalManagerEnabled = rocketManager.enabled;
+    }
+
+    void Update()
+    {
+        if (isDestroyed && Keyboard.current != null &&
+            Keyboard.current[Key.Enter].wasPressedThisFrame)
+        {
+            ResetRocket();
+        }
     }
 
     void OnCollisionEnter(Collision collision)
     {
-        if (collision.relativeVelocity.magnitude < destructionSpeedThreshold)
+        if (isDestroyed || collision.relativeVelocity.magnitude < destructionSpeedThreshold)
         {
             return;
         }
 
+        isDestroyed = true;
+        rocketManager.enabled = false;
+        rocketRigidbody.isKinematic = true;
+    }
+
+    void OnGUI()
+    {
+        if (!isDestroyed)
+        {
+            return;
+        }
+
+        Color previousColor = GUI.color;
+        GUI.color = new Color(0f, 0f, 0f, 0.65f);
+        GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
+        GUI.color = previousColor;
+
+        if (messageStyle == null)
+        {
+            messageStyle = new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                fontSize = Mathf.Clamp(Screen.height / 18, 24, 64),
+                fontStyle = FontStyle.Bold
+            };
+            messageStyle.normal.textColor = Color.white;
+        }
+
+        GUI.Label(
+            new Rect(0f, 0f, Screen.width, Screen.height),
+            "ROCKET DESTROYED\nPress ENTER to reset",
+            messageStyle);
+    }
+
+    void ResetRocket()
+    {
         rocketRigidbody.position = originalPosition;
         rocketRigidbody.rotation = originalRotation;
         rocketRigidbody.linearVelocity = Vector3.zero;
         rocketRigidbody.angularVelocity = Vector3.zero;
+        rocketRigidbody.isKinematic = originalIsKinematic;
+        rocketManager.enabled = originalManagerEnabled;
+        isDestroyed = false;
     }
 }
