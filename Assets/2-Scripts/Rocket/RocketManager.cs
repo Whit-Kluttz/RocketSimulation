@@ -8,6 +8,7 @@ public class RocketManager : MonoBehaviour
 
     public void FixedUpdate()
     {
-        // Line
+        weathercock.HandleWeatherCocking();
+        propulsion.ActivatePropulsion();
     }
 }

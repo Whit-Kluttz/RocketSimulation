@@ -1,3 +1,4 @@
+using Unity.Collections;
 using UnityEngine;
 
 /// <summary>
@@ -31,24 +32,52 @@ public class Weathercock : MonoBehaviour
     [Tooltip("Height of world y = 0 above sea level. Altitude = transform y + this.")]
     public float baseAltitude = 0f;
 
+    [Header("References")]
+    [Tooltip("Current angle of attack in degrees.")]
+    [ReadOnly] public float angleOfAttack;
+    [ReadOnly] public Vector3 velocity;
+    [ReadOnly] public float speed;
+    [ReadOnly] public Vector3 travelDir;
+    [ReadOnly] public Vector3 noseDir;
+    [ReadOnly] public Vector3 relativeAir;
+
     Rigidbody rb;
 
     void Awake() => rb = GetComponent<Rigidbody>();
 
     void FixedUpdate()
     {
+    }
+
+    /// <summary>
+    /// Handle the weather cocking effect rockets and missiles face 
+    /// Update all references to variables we will want to be able to read later
+    /// Method called in RocketManager.cs FixedUpdate()
+    /// </summary>
+    public void HandleWeatherCocking()
+    {
+
         Vector3 cg = rb.worldCenterOfMass;
-        Vector3 axis = transform.up;
+        noseDir = transform.up;
+        velocity = rb.linearVelocity;
+        speed = velocity.magnitude;
+        travelDir = speed > 1e-6f ? velocity / speed : Vector3.zero;
 
         // Air velocity relative to the rocket.
-        Vector3 relAir;
-        if (WindField.Instance != null) { 
-            relAir = WindField.Instance.GetWind(cg, Time.time) - rb.linearVelocity; }
-        else { 
-            Debug.LogError("!Cannot accept instance of wind field without wind field in scene!"); return; }
+        if (WindField.Instance != null)
+        {
+            relativeAir = WindField.Instance.GetWind(cg, Time.time) - velocity;
+        }
+        else
+        {
+            relativeAir = Vector3.zero;
+            Debug.LogError("!Cannot accept instance of wind field without wind field in scene!"); return;
+        }
+
+        angleOfAttack = relativeAir.sqrMagnitude > 1e-6f ? Vector3.Angle(noseDir, relativeAir) : 0f;
 
         // Component of the relative wind that is perpendicular to the rocket's axis.
-        Vector3 lateral = relAir - axis * Vector3.Dot(relAir, axis);
+        Vector3 lateral = relativeAir - noseDir * Vector3.Dot(relativeAir, noseDir);
         if (lateral.sqrMagnitude < 1e-6f) return;
 
         float altitude = Mathf.Max(0f, cg.y + baseAltitude);
@@ -56,11 +85,10 @@ public class Weathercock : MonoBehaviour
 
         // Side force: F = 1/2 * rho * V * A * Cn * V_lateral
         // (= q * A * Cn * sin(alpha), directed along the lateral relative wind).
-        float speed = relAir.magnitude;
         Vector3 force = 0.5f * rho * speed * lateralArea * normalForceCoefficient * lateral;
 
         // Applied at the cp (below the cg) so it torques the nose into the wind.
-        Vector3 cp = cg - axis * cpOffsetBelowCg;
+        Vector3 cp = cg - noseDir * cpOffsetBelowCg;
         rb.AddForceAtPosition(force, cp);
     }
 

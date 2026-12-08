@@ -51,7 +51,11 @@ public class Propulsion : MonoBehaviour
         keyHeld = Keyboard.current != null && Keyboard.current[igniteKey].isPressed;
     }
 
-    void FixedUpdate()
+    /// <summary>
+    /// Burn our fuel and launch the rocket when a proper key is held
+    /// Called in the fixed update of Rocket Manager
+    /// </summary>
+    public void ActivatePropulsion()
     {
         IsBurning = false;
         if (rb == null || !keyHeld || fuelAmount <= 0f || fuelConsumption <= 0f) return;
@@ -71,6 +75,7 @@ public class Propulsion : MonoBehaviour
         rb.mass = Mathf.Max(rb.mass - burned, 0.001f);
         IsBurning = true;
     }
+
 
     void OnDrawGizmosSelected()
     {
