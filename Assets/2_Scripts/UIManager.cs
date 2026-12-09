@@ -35,20 +35,24 @@ public class UIManager : MonoBehaviour
             : "Unavailable";
 
         string windText = "Unavailable";
+        string turbulenceText = "Unavailable";
         if (windField != null)
         {
             Vector3 position = rocketManager.weathercock != null
                 ? rocketManager.weathercock.transform.position
                 : rocketManager.transform.position;
-            windField.GetWind(position, Time.time);
+            Vector3 windVelocity = windField.GetWind(position, Time.time);
             Vector3 windDirection = windField.currDirection;
             float direction = Mathf.Repeat(
                 Mathf.Atan2(windDirection.x, windDirection.z) * Mathf.Rad2Deg,
                 360f);
-            windText = $"{windField.currSpeed:F1} m/s toward {direction:F0}°";
+            windText = $"{windVelocity.magnitude:F1} m/s toward {direction:F0}°";
+            turbulenceText = windField.enableTurbulence
+                ? $"{windField.currGust.magnitude:F1} m/s gust"
+                : "Disabled";
         }
 
-        Rect panelRect = new Rect(16f, 16f, 320f, 110f);
+        Rect panelRect = new Rect(16f, 16f, 320f, 135f);
         Color previousColor = GUI.color;
         GUI.color = new Color(0f, 0f, 0f, 0.65f);
         GUI.DrawTexture(panelRect, Texture2D.whiteTexture);
@@ -67,7 +71,7 @@ public class UIManager : MonoBehaviour
 
         GUI.Label(
             panelRect,
-            $"Speed: {speedText}\nFuel: {fuelText}\nWind: {windText}",
+            $"Speed: {speedText}\nFuel: {fuelText}\nWind: {windText}\nTurbulence: {turbulenceText}",
             statsStyle);
     }
 }

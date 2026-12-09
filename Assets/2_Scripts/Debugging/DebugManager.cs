@@ -18,6 +18,7 @@ public class DebugManager : MonoBehaviour
     [Header("Debug Lines")]
     [Min(0.1f)] public float debugLineLength = 5f;
     [Min(0f)] public float velocityLineTime = 0.05f;
+    [Min(0f)] public float windLineTime = 0.05f;
 
     // Start is called once before the first execution of Update after the MonoBehaviour is created
     void Start()
@@ -43,6 +44,7 @@ public class DebugManager : MonoBehaviour
         windDirection = windfield.currDirection;
 
         DrawRocketTrajectory(weathercock);
+        DrawWindVector(windfield, weathercock.transform.position);
 
         Debug.Log($"Angle of Attack: {angleOfAttack:F2}°, Velocity: {velocity}, Speed: {speed:F2}, " +
             $"Travel Direction: {travelDir}, Nose Direction: {noseDir}, Relative Air: {relativeAir}, " +
@@ -68,6 +70,23 @@ public class DebugManager : MonoBehaviour
         {
             Debug.DrawLine(origin, origin + relativeAir.normalized * debugLineLength, Color.red);
         }
+    }
+
+    /// <summary>
+    /// Draws the current wind direction and speed from the rocket's position.
+    /// The line points in the wind direction and its length represents wind speed.
+    /// </summary>
+    /// <param name="windfield">The active wind field.</param>
+    /// <param name="origin">The world position where the wind vector is drawn.</param>
+    public void DrawWindVector(WindField windfield, Vector3 origin)
+    {
+        if (windfield.currSpeed <= 1e-6f || windfield.currDirection.sqrMagnitude <= 1e-6f)
+        {
+            return;
+        }
+
+        Vector3 windVector = windfield.currDirection.normalized * windfield.currSpeed * windLineTime;
+        Debug.DrawLine(origin, origin + windVector, Color.yellow);
     }
 
     /// <summary>

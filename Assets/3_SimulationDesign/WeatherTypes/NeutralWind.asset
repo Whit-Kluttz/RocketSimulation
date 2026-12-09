@@ -15,8 +15,11 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::WindProfile
   rows:
   - altitude: 0
-    speed: 0
-    directionDegrees: 0
+    speed: 3
+    directionDegrees: 50
   - altitude: 100
-    speed: 0
-    directionDegrees: 0
+    speed: 50
+    directionDegrees: 30
+  - altitude: 500
+    speed: 60
+    directionDegrees: 10
