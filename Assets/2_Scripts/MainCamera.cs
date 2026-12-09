@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 // -- Dev note: Very AI script. Not properly reviewed like the others --
 public class MainCamera : MonoBehaviour
@@ -12,6 +13,7 @@ public class MainCamera : MonoBehaviour
     RocketManager rocketManager;
     Rigidbody rocketRigidbody;
     float originalFieldOfView;
+    bool speedZoomEnabled = true;
 
     void Start()
     {
@@ -42,6 +44,23 @@ public class MainCamera : MonoBehaviour
         }
     }
 
+    void Update()
+    {
+        if (Keyboard.current == null)
+        {
+            return;
+        }
+
+        if (Keyboard.current.leftArrowKey.wasPressedThisFrame)
+        {
+            speedZoomEnabled = false;
+        }
+        else if (Keyboard.current.rightArrowKey.wasPressedThisFrame)
+        {
+            speedZoomEnabled = true;
+        }
+    }
+
     void LateUpdate()
     {
         UpdateZoom();
@@ -49,7 +68,7 @@ public class MainCamera : MonoBehaviour
 
     void UpdateZoom()
     {
-        if (!rocketManager.enabled)
+        if (!speedZoomEnabled || !rocketManager.enabled)
         {
             mainCamera.fieldOfView = originalFieldOfView;
             return;
