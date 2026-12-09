@@ -40,9 +40,12 @@ public class UIManager : MonoBehaviour
             Vector3 position = rocketManager.weathercock != null
                 ? rocketManager.weathercock.transform.position
                 : rocketManager.transform.position;
-            Vector3 windVelocity = windField.GetWind(position, Time.time);
-            float direction = Mathf.Repeat(windField.directionDegrees, 360f);
-            windText = $"{windVelocity.magnitude:F1} m/s toward {direction:F0}°";
+            windField.GetWind(position, Time.time);
+            Vector3 windDirection = windField.currDirection;
+            float direction = Mathf.Repeat(
+                Mathf.Atan2(windDirection.x, windDirection.z) * Mathf.Rad2Deg,
+                360f);
+            windText = $"{windField.currSpeed:F1} m/s toward {direction:F0}°";
         }
 
         Rect panelRect = new Rect(16f, 16f, 320f, 110f);

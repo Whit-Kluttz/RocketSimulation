@@ -12,6 +12,8 @@ public class DebugManager : MonoBehaviour
     [ReadOnly] public Vector3 travelDir;
     [ReadOnly] public Vector3 noseDir;
     [ReadOnly] public Vector3 relativeAir;
+    [ReadOnly] public float windSpeed;
+    [ReadOnly] public Vector3 windDirection;
 
     [Header("Debug Lines")]
     [Min(0.1f)] public float debugLineLength = 5f;
@@ -26,24 +28,25 @@ public class DebugManager : MonoBehaviour
     // Update is called once per frame
     void Update()
     {
-        if (SimulationManager == null || SimulationManager.rocketManager == null ||
-            SimulationManager.rocketManager.weathercock == null)
-        {
-            return;
-        }
+        if (!CheckManagers()) return;
 
+        // Grab references
         Weathercock weathercock = SimulationManager.rocketManager.weathercock;
+        WindField windfield = SimulationManager.windfield;
         angleOfAttack = weathercock.angleOfAttack;
         velocity = weathercock.velocity;
         speed = weathercock.speed;
         travelDir = weathercock.travelDir;
         noseDir = weathercock.noseDir;
         relativeAir = weathercock.relativeAir;
+        windSpeed = windfield.currSpeed;
+        windDirection = windfield.currDirection;
 
         DrawRocketTrajectory(weathercock);
 
         Debug.Log($"Angle of Attack: {angleOfAttack:F2}°, Velocity: {velocity}, Speed: {speed:F2}, " +
-            $"Travel Direction: {travelDir}, Nose Direction: {noseDir}, Relative Air: {relativeAir}");
+            $"Travel Direction: {travelDir}, Nose Direction: {noseDir}, Relative Air: {relativeAir}, " +
+            $"Wind Speed: {windSpeed:F2}, Wind Direction: {windDirection}");
     }
     
     /// <summary>
@@ -65,5 +68,20 @@ public class DebugManager : MonoBehaviour
         {
             Debug.DrawLine(origin, origin + relativeAir.normalized * debugLineLength, Color.red);
         }
+    }
+
+    /// <summary>
+    /// A simple method that checks to ensure we have all required managers up for the debug menu
+    /// </summary>
+    /// <returns></returns>
+    public bool CheckManagers()
+    {
+        if (SimulationManager == null || SimulationManager.rocketManager == null ||
+            SimulationManager.rocketManager.weathercock == null ||
+            SimulationManager.windfield == null)
+        {
+            return false;
+        }
+        return true;
     }
 }

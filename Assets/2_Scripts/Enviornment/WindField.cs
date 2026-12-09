@@ -4,15 +4,20 @@ using UnityEngine;
 /// <summary>
 /// Wind field (part 1 of the wind structure). Answers one question:
 /// "what is the wind velocity at this world position and time?"
-/// Layer 2.1 only: a steady mean wind that changes with altitude (power-law shear).
+/// Layer 2.1 only: a steady mean wind that changes with altitude.
+/// If a WindProfile is assigned, its altitude table is used. Otherwise the power-law settings are used.
 /// Units: meters and seconds. World Y = 0 is ground level, so altitude = world Y.
-/// Put one of these in the scene. With referenceSpeed = 0 the wind is zero everywhere.
+/// Put one of these in the scene. With referenceSpeed = 0 (and no profile) the wind is zero everywhere.
 /// </summary>
 public class WindField : MonoBehaviour
 {
     public static WindField Instance { get; private set; }
 
-    [Header("Mean wind")]
+    [Header("Profile table")]
+    [Tooltip("Optional. If assigned, wind comes from this altitude table and the power-law settings below are ignored.")]
+    public WindProfile profile;
+
+    [Header("Mean wind (power-law fallback)")]
     [Tooltip("Wind speed in m/s measured at the reference height. 0 = no wind.")]
     [Min(0f)] public float referenceSpeed = 0f;
 
@@ -26,8 +31,8 @@ public class WindField : MonoBehaviour
     public float directionDegrees = 0f;
 
     [Header("References")]
-    [ReadOnly]public float currSpeed = 0f;
-    [ReadOnly]public Vector3 currDirection = Vector3.zero;
+    [ReadOnly] public float currSpeed = 0f;
+    [ReadOnly] public Vector3 currDirection = Vector3.zero;
 
     // Keeps the static reference clean if Enter Play Mode skips domain reload.
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -53,8 +58,21 @@ public class WindField : MonoBehaviour
     {
         // 'time' is unused until gusts/turbulence (layer 2.2) are added.
         float height = Mathf.Max(worldPosition.y, 0f);
-        currSpeed = referenceSpeed * Mathf.Pow(height / referenceHeight, shearExponent);
-        currDirection = Quaternion.Euler(0f, directionDegrees, 0f) * Vector3.forward;
+
+        float speed;
+        float yaw;
+        if (profile != null)
+        {
+            profile.Evaluate(height, out speed, out yaw);
+        }
+        else
+        {
+            speed = referenceSpeed * Mathf.Pow(height / referenceHeight, shearExponent);
+            yaw = directionDegrees;
+        }
+
+        currSpeed = speed;
+        currDirection = Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
         return currDirection * currSpeed;
     }
 }
