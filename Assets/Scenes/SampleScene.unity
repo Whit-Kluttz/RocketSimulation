@@ -362,7 +362,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 1c07e097943534782b5532df8e7e6c4c, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::MainCamera
   zoomStartSpeed: 50
   fieldOfViewPerSpeed: 0.2
@@ -556,6 +556,18 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c22ee446ffcc60d48894953b0f19032d, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::DebugManager
+  SimulationManager: {fileID: 0}
+  angleOfAttack: 0
+  velocity: {x: 0, y: 0, z: 0}
+  speed: 0
+  travelDir: {x: 0, y: 0, z: 0}
+  noseDir: {x: 0, y: 0, z: 0}
+  relativeAir: {x: 0, y: 0, z: 0}
+  windSpeed: 0
+  windDirection: {x: 0, y: 0, z: 0}
+  debugLineLength: 5
+  velocityLineTime: 0.05
+  windLineTime: 0.05
 --- !u!114 &766454267
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -566,7 +578,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: d405f78ec2a8541fea0dbaeef560aa40, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::UIManager
 --- !u!1 &774963952
 GameObject:
@@ -612,12 +624,20 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: e9ed4737f4c7f9943a6103bde2d947b4, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::WindField
+  profile: {fileID: 11400000, guid: 61f97fb2627ac214490b49b92f4a7759, type: 2}
   referenceSpeed: 10
   referenceHeight: 10
   shearExponent: 0.363
   directionDegrees: 30
+  enableTurbulence: 1
+  intensityScale: 1
+  highAltitudeIntensity: 1
+  highAltitudeScaleLength: 533.4
+  seed: 12345
+  modeCount: 32
   currSpeed: 0
   currDirection: {x: 0, y: 0, z: 0}
+  currGust: {x: 0, y: 0, z: 0}
 --- !u!1 &832575517
 GameObject:
   m_ObjectHideFlags: 0
