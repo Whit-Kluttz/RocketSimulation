@@ -34,12 +34,12 @@ public class Weathercock : MonoBehaviour
 
     [Header("References")]
     [Tooltip("Current angle of attack in degrees.")]
-    [ReadOnly] public float angleOfAttack;
-    [ReadOnly] public Vector3 velocity;
-    [ReadOnly] public float speed;
-    [ReadOnly] public Vector3 travelDir;
-    [ReadOnly] public Vector3 noseDir;
-    [ReadOnly] public Vector3 relativeAir;
+    [ReadOnlyField] public float angleOfAttack;
+    [ReadOnlyField] public Vector3 velocity;
+    [ReadOnlyField] public float speed;
+    [ReadOnlyField] public Vector3 travelDir;
+    [ReadOnlyField] public Vector3 noseDir;
+    [ReadOnlyField] public Vector3 relativeAir;
 
     Rigidbody rb;
 

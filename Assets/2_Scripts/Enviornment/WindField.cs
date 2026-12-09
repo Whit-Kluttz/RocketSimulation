@@ -31,8 +31,8 @@ public class WindField : MonoBehaviour
     public float directionDegrees = 0f;
 
     [Header("References")]
-    [ReadOnly] public float currSpeed = 0f;
-    [ReadOnly] public Vector3 currDirection = Vector3.zero;
+    [ReadOnlyField] public float currSpeed = 0f;
+    [ReadOnlyField] public Vector3 currDirection = Vector3.zero;
 
     // Keeps the static reference clean if Enter Play Mode skips domain reload.
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]

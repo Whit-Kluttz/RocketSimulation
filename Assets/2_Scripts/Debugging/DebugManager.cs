@@ -6,14 +6,14 @@ public class DebugManager : MonoBehaviour
     public SimulationManager SimulationManager;
 
     [Header("Weathercock References")]
-    [ReadOnly] public float angleOfAttack;
-    [ReadOnly] public Vector3 velocity;
-    [ReadOnly] public float speed;
-    [ReadOnly] public Vector3 travelDir;
-    [ReadOnly] public Vector3 noseDir;
-    [ReadOnly] public Vector3 relativeAir;
-    [ReadOnly] public float windSpeed;
-    [ReadOnly] public Vector3 windDirection;
+    [ReadOnlyField] public float angleOfAttack;
+    [ReadOnlyField] public Vector3 velocity;
+    [ReadOnlyField] public float speed;
+    [ReadOnlyField] public Vector3 travelDir;
+    [ReadOnlyField] public Vector3 noseDir;
+    [ReadOnlyField] public Vector3 relativeAir;
+    [ReadOnlyField] public float windSpeed;
+    [ReadOnlyField] public Vector3 windDirection;
 
     [Header("Debug Lines")]
     [Min(0.1f)] public float debugLineLength = 5f;
