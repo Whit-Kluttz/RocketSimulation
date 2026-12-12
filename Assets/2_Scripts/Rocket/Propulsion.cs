@@ -6,13 +6,18 @@ using UnityEngine.InputSystem;
 /// the parent must have a Rigidbody. Hold Z to burn.
 /// Thrust = massFlowRate * exhaustVelocity (F = mdot * ve), applied at the engine's
 /// position along its up axis, so off-center/tilted engines create torque.
-/// Burned fuel is removed from the Rigidbody's mass (rocket equation behaviour).
+/// The Rigidbody's mass is always dryMass + fuelAmount: it updates when fuel burns and when you edit either value
+/// (rocket equation behaviour).
 /// </summary>
 public class Propulsion : MonoBehaviour
 {
 
+    [Header("Mass")]
+    [Tooltip("Rocket mass in kg without any fuel. The Rigidbody's mass is set to this + the fuel amount, so don't edit the Rigidbody's mass by hand.")]
+    [Min(0.001f)] public float dryMass = 100f;
+
     [Header("Fuel")]
-    [Tooltip("Fuel mass in kg. Must be included in (not added to) the Rigidbody's starting mass.")]
+    [Tooltip("Fuel mass in kg. Added to the dry mass to get the Rigidbody's mass.")]
     [Min(0f)] public float fuelAmount = 500f;
 
     [Tooltip("Fuel burned per second in kg/s (mdot).")]
@@ -36,13 +41,22 @@ public class Propulsion : MonoBehaviour
         rb = GetComponentInParent<Rigidbody>();
         if (rb == null)
             Debug.LogError("Propulsion needs a Rigidbody on a parent object (the rocket body).", this);
+        SyncMass();
     }
 
-    void Start()
+    // Also runs when a value is edited in the Inspector (in or out of Play mode), so the mass follows right away.
+    void OnValidate()
     {
-        // Fuel is part of the rocket's total mass; keep the dry mass positive.
-        if (rb != null && fuelAmount >= rb.mass)
-            Debug.LogWarning($"Fuel ({fuelAmount} kg) >= Rigidbody mass ({rb.mass} kg). Raise the Rigidbody mass to include fuel + dry mass.", this);
+        if (rb == null) rb = GetComponentInParent<Rigidbody>();
+        SyncMass();
+    }
+
+    // Rigidbody mass = dry mass + remaining fuel.
+    void SyncMass()
+    {
+        if (rb == null) return;
+        float mass = Mathf.Max(dryMass + fuelAmount, 0.001f);
+        if (!Mathf.Approximately(rb.mass, mass)) rb.mass = mass;
     }
 
     void Update()
@@ -72,7 +86,7 @@ public class Propulsion : MonoBehaviour
         rb.AddForceAtPosition(force, transform.position);
 
         fuelAmount -= burned;
-        rb.mass = Mathf.Max(rb.mass - burned, 0.001f);
+        SyncMass();
         IsBurning = true;
     }
 
