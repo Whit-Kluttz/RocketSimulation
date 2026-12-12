@@ -82,6 +82,13 @@ public partial class WindField : MonoBehaviour
         turbulence = new WindTurbulence(seed, modeCount);
     }
 
+    /// <summary>Restores the singleton and the gust generator if a script reload cleared them. Safe to call any time. Used by ReloadRecovery.</summary>
+    public void EnsureInitialized()
+    {
+        if (Instance == null) Instance = this;
+        if (turbulence == null) turbulence = new WindTurbulence(seed, modeCount);
+    }
+
     void OnValidate()
     {
         if (Application.isPlaying) turbulence = new WindTurbulence(seed, modeCount);

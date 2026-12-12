@@ -64,9 +64,9 @@ public class Weathercock : MonoBehaviour
         travelDir = speed > 1e-6f ? velocity / speed : Vector3.zero;
 
         // Air velocity relative to the rocket.
-        if (WindField.Instance != null)
+        if (ReloadRecovery.Wind != null)
         {
-            relativeAir = WindField.Instance.GetWind(cg, Time.time) - velocity;
+            relativeAir = ReloadRecovery.Wind.GetWind(cg, Time.time) - velocity;
         }
         else
         {
