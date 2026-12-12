@@ -7,7 +7,16 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/0_Scenes/MainMenu.unity
+    guid: 9b234a850b305884b901240dc14bf94a
+  - enabled: 1
     path: Assets/0_Scenes/BasicLaunch.unity
     guid: 99c9720ab356a0642a771bea13969a05
+  - enabled: 1
+    path: Assets/0_Scenes/CityLaunch.unity
+    guid: e4be9d0cd0c6bc84587d629acad6448d
+  - enabled: 1
+    path: Assets/0_Scenes/MountainLaunch.unity
+    guid: 5173b9017ad8d8c46952a6b2968fa951
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

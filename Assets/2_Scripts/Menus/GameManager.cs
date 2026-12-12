@@ -1,16 +1,22 @@
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
-public class GameManager : MonoBehaviour
+public partial class GameManager : MonoBehaviour
 {
-    // Start is called once before the first execution of Update after the MonoBehaviour is created
-    void Start()
-    {
-        
-    }
+    [AutoStaticsCleanup] public static GameManager Instance { get; private set; }
 
-    // Update is called once per frame
-    void Update()
+    // Hold all of our menu scripts so they can find each other through here instead of directly
+    [Header("Manager Reference")]
+    public SceneLoader sceneLoader;
+    public MainMenuManager mainMenuManager;
+
+    void Awake()
     {
-        
+        if (Instance != null && Instance != this)
+        {
+            Debug.LogWarning("More than one GameManager in the scene. Using the first one.", this);
+            return;
+        }
+        Instance = this;
     }
 }
