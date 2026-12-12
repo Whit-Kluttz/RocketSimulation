@@ -10,7 +10,7 @@ public partial class SimulationManager : MonoBehaviour
     public RocketManager rocketManager;
     public WindField windfield; 
     public DebugManager debugManager;
-
+    public DataManager dataManager;
 
     void Awake()
     {

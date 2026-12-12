@@ -9,6 +9,7 @@ public partial class GameManager : MonoBehaviour
     [Header("Manager Reference")]
     public SceneLoader sceneLoader;
     public MainMenuManager mainMenuManager;
+    public DataManager dataManager;
 
     void Awake()
     {

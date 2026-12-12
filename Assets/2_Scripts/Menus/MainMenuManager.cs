@@ -4,19 +4,30 @@ using UnityEngine.InputSystem;
 
 /// <summary>
 /// Text-style main menu. "> Pick a Scene" opens a list of scenes; the '>' selector moves into the list and the
-/// options light up. Up/Down moves the selector, Enter/Space (or a click) loads the scene, Escape/Left closes the list.
-/// Talks to the rest of the game through GameManager.Instance (scene names and loading come from SceneLoader).
+/// options light up. Down/Right/Enter/Space opens the list, Up/Down moves the selector, Enter/Space (or a click) loads
+/// the scene, Escape/Left closes the list. The entries come from sceneNames: each one is the text shown in the menu, the
+/// name in the LOADING readout and the scene that gets loaded. Loading goes through GameManager.Instance.sceneLoader.
+/// Picking a scene opens the data screen (GameManager.Instance.dataManager) to set rocket and wind values; LAUNCH there loads
+/// the scene, BACK returns here. Without a DataManager, picking a scene loads it straight away.
 /// Mouse hover and clicks are handled here directly (no EventSystem needed).
 /// </summary>
 public class MainMenuManager : MonoBehaviour
 {
+    [Header("Scenes")]
+    [Tooltip("One entry per menu option, top to bottom. Each is shown in the menu and is the exact name of the scene to load " +
+             "(the file name without .unity, listed in Build Settings).")]
+    public string[] sceneNames = { "BasicLaunch", "CityLaunch", "MountainLaunch" };
+
     [Header("Text")]
     [Tooltip("The '> Pick a Scene' line.")]
     public TMP_Text titleLine;
-    [Tooltip("One line per scene, in the same order as SceneLoader.scenes.")]
+    [Tooltip("One line per scene, in the same order as sceneNames. Lines without a scene name are left blank.")]
     public TMP_Text[] optionLines;
     [Tooltip("Optional status readout, e.g. STANDBY / LOADING.")]
     public TMP_Text statusLine;
+    [Tooltip("Parent of the title and option lines (Selection_Scene). Hidden while the data screen is open. " +
+             "Empty = the title line's parent.")]
+    public GameObject selectionRoot;
 
     [Header("Colors")]
     public Color brightColor = new Color(0.82f, 0.96f, 1f, 1f);
@@ -31,8 +42,11 @@ public class MainMenuManager : MonoBehaviour
     const string NoCursor = "  ";    // same width as "> ", keeps the text aligned (the font is monospaced)
 
     SceneLoader sceneLoader;
+    DataManager dataManager;
     bool open;
     bool loading;
+    bool configuring;          // the data screen is open and has the input
+    int ignoreInputFrame = -1; // the frame we came back from the data screen; its key press was meant for that screen
     bool cursorVisible = true;
     int selected;
 
@@ -47,16 +61,24 @@ public class MainMenuManager : MonoBehaviour
         }
 
         sceneLoader = manager.sceneLoader;
+        dataManager = manager.dataManager;
+        if (dataManager == null)
+            Debug.LogWarning("GameManager has no DataManager reference; picking a scene will load it without the data screen.", this);
+        if (selectionRoot == null && titleLine != null && titleLine.transform.parent != null
+            && titleLine.transform.parent.GetComponent<Canvas>() == null)
+            selectionRoot = titleLine.transform.parent.gameObject;
         if (optionLines == null) optionLines = new TMP_Text[0];
-        if (optionLines.Length < sceneLoader.Count)
-            Debug.LogWarning("MainMenuManager has fewer option lines than SceneLoader has scenes.", this);
+        if (sceneNames == null) sceneNames = new string[0];
+        if (optionLines.Length < sceneNames.Length)
+            Debug.LogWarning($"MainMenuManager has {sceneNames.Length} scene names but only {optionLines.Length} option lines; " +
+                             "the extra names are not shown.", this);
 
         Refresh();
     }
 
     void Update()
     {
-        if (loading) return;
+        if (loading || configuring || Time.frameCount == ignoreInputFrame) return;
 
         UpdateBlink();
         HandleKeyboard();
@@ -81,13 +103,13 @@ public class MainMenuManager : MonoBehaviour
 
         if (!open)
         {
-            if (confirm || keyboard.rightArrowKey.wasPressedThisFrame) Open();
+            if (confirm || keyboard.rightArrowKey.wasPressedThisFrame || keyboard.downArrowKey.wasPressedThisFrame) Open();
             return;
         }
 
         if (keyboard.upArrowKey.wasPressedThisFrame) Move(-1);
         else if (keyboard.downArrowKey.wasPressedThisFrame) Move(1);
-        else if (confirm) Load(selected);
+        else if (confirm) Select(selected);
         else if (keyboard.escapeKey.wasPressedThisFrame || keyboard.leftArrowKey.wasPressedThisFrame) Close();
     }
 
@@ -107,7 +129,7 @@ public class MainMenuManager : MonoBehaviour
 
         if (!open) return;
 
-        for (int i = 0; i < sceneLoader.Count && i < optionLines.Length; i++)
+        for (int i = 0; i < Count; i++)
         {
             if (!IsOver(optionLines[i], position)) continue;
 
@@ -116,7 +138,7 @@ public class MainMenuManager : MonoBehaviour
                 selected = i;
                 Refresh();
             }
-            if (click) Load(i);
+            if (click) Select(i);
             return;
         }
     }
@@ -127,8 +149,14 @@ public class MainMenuManager : MonoBehaviour
         return line != null && RectTransformUtility.RectangleContainsScreenPoint(line.rectTransform, screenPosition, null);
     }
 
+    // Options that can be picked: a scene name and a line to show it on.
+    int Count => Mathf.Min(sceneNames.Length, optionLines.Length);
+
+    string SceneName(int index) => index >= 0 && index < sceneNames.Length && sceneNames[index] != null ? sceneNames[index].Trim() : string.Empty;
+
     void Open()
     {
+        if (Count == 0) return;
         open = true;
         selected = 0;
         cursorVisible = true;
@@ -144,22 +172,47 @@ public class MainMenuManager : MonoBehaviour
 
     void Move(int direction)
     {
-        int count = sceneLoader.Count;
+        int count = Count;
         if (count == 0) return;
         selected = (selected + direction + count) % count;
         cursorVisible = true;
         Refresh();
     }
 
-    void Load(int index)
+    // A scene was picked: open the data screen for it, or load it right away if there is no data screen.
+    void Select(int index)
+    {
+        string sceneName = SceneName(index);
+        if (dataManager != null && dataManager.Open(this, sceneName, () => Load(sceneName), ReturnFromData))
+        {
+            configuring = true;
+            if (selectionRoot != null) selectionRoot.SetActive(false);
+            SetStatus($"CONFIGURE // {sceneName.ToUpperInvariant()}");
+            return;
+        }
+        Load(sceneName);
+    }
+
+    // Called by the data screen's BACK / Escape.
+    void ReturnFromData()
+    {
+        configuring = false;
+        ignoreInputFrame = Time.frameCount;
+        if (selectionRoot != null) selectionRoot.SetActive(true);
+        SetStatus("STATUS // STANDBY");
+        Refresh();
+    }
+
+    // Returns false if the scene couldn't be loaded (SceneLoader logs a warning saying why).
+    bool Load(string sceneName)
     {
         loading = true;
-        SetStatus($"LOADING // {sceneLoader.GetSceneName(index).ToUpperInvariant()}");
-        if (!sceneLoader.LoadScene(index))
-        {
-            loading = false;
-            SetStatus("ERROR // SCENE UNAVAILABLE");
-        }
+        SetStatus($"LOADING // {sceneName.ToUpperInvariant()}");
+        if (sceneLoader.LoadScene(sceneName)) return true;
+
+        loading = false;
+        SetStatus("ERROR // SCENE UNAVAILABLE");
+        return false;
     }
 
     void SetStatus(string text)
@@ -187,8 +240,14 @@ public class MainMenuManager : MonoBehaviour
         {
             if (optionLines[i] == null) continue;
 
+            if (i >= sceneNames.Length)
+            {
+                optionLines[i].text = string.Empty;
+                continue;
+            }
+
             bool isSelected = open && i == selected;
-            optionLines[i].text = Indent + (isSelected ? Cursor() : NoCursor) + sceneLoader.GetLabel(i);
+            optionLines[i].text = Indent + (isSelected ? Cursor() : NoCursor) + SceneName(i);
             optionLines[i].color = !open ? dimColor : (isSelected ? selectedColor : brightColor);
         }
     }
