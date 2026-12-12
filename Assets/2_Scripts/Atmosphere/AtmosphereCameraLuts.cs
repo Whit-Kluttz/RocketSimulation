@@ -1,3 +1,4 @@
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -15,7 +16,7 @@ using UnityEngine.Rendering;
 ///   linear from 0 to aerialDepthKm. RGB = light scattered toward the camera, A = average transmittance.
 /// - Both tables hold values for a sun illuminance of 1.
 /// </summary>
-public class AtmosphereCameraLuts : MonoBehaviour
+public partial class AtmosphereCameraLuts : MonoBehaviour
 {
     [Header("Inputs")]
     public AtmosphereSettings settings;
@@ -45,17 +46,30 @@ public class AtmosphereCameraLuts : MonoBehaviour
     [ReadOnlyField] public float cameraAltitudeKm;
     [ReadOnlyField] public float sunZenithCos;
 
+    // Read by the renderer feature (step 8).
+    [AutoStaticsCleanup] public static AtmosphereCameraLuts Active { get; private set; }
+    public bool IsReady => skyViewLut != null && aerialPerspectiveLut != null && luts != null
+                           && luts.transmittanceLut != null && settings != null && frameBuilt;
+    [HideInInspector] public Vector3 localAxisX = Vector3.right;
+    [HideInInspector] public Vector3 localAxisZ = Vector3.forward;
+    [HideInInspector] public Vector3 sunDirectionWorld = Vector3.up;
+    bool frameBuilt;
+
     void OnEnable()
     {
         if (!SystemInfo.supportsComputeShaders)
         {
             Debug.LogError("This device does not support compute shaders, so the atmosphere tables can't be built.", this);
             enabled = false;
+            return;
         }
+        Active = this;
     }
 
     void OnDisable()
     {
+        if (Active == this) Active = null;
+        frameBuilt = false;
         Release(ref skyViewLut);
         Release(ref aerialPerspectiveLut);
     }
@@ -131,6 +145,11 @@ public class AtmosphereCameraLuts : MonoBehaviour
 
         cs.Dispatch(skyKernel, Mathf.CeilToInt(skyViewLut.width / 8f), Mathf.CeilToInt(skyViewLut.height / 8f), 1);
         cs.Dispatch(aerialKernel, Mathf.CeilToInt(aerialSize / 8f), Mathf.CeilToInt(aerialSize / 8f), 1);
+
+        localAxisX = axisX;
+        localAxisZ = axisZ;
+        sunDirectionWorld = toSun;
+        frameBuilt = true;
     }
 
     void EnsureSkyView()

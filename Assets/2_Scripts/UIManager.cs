@@ -24,11 +24,11 @@ public class UIManager : MonoBehaviour
         windField = simulationManager.windfield;
         if (atmosphereLuts == null)
         {
-            atmosphereLuts = FindFirstObjectByType<AtmosphereLuts>();
+            atmosphereLuts = FindAnyObjectByType<AtmosphereLuts>();
         }
         if (atmosphereCameraLuts == null)
         {
-            atmosphereCameraLuts = FindFirstObjectByType<AtmosphereCameraLuts>();
+            atmosphereCameraLuts = FindAnyObjectByType<AtmosphereCameraLuts>();
         }
     }
 

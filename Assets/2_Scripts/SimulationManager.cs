@@ -1,8 +1,9 @@
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
-public class SimulationManager : MonoBehaviour
+public partial class SimulationManager : MonoBehaviour
 {
-    public static SimulationManager Instance { get; private set; }
+    [AutoStaticsCleanup] public static SimulationManager Instance { get; private set; }
 
     // Hold all of our other scripts in scene so we can refer to them in game
     [Header("Manager Reference")]

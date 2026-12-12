@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Unity.Collections;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 /// <summary>
@@ -10,9 +11,9 @@ using UnityEngine;
 /// Units: meters and seconds. World Y = 0 is ground level, so altitude = world Y.
 /// Put one of these in the scene. With no profile and referenceSpeed = 0 the mean wind is zero everywhere.
 /// </summary>
-public class WindField : MonoBehaviour
+public partial class WindField : MonoBehaviour
 {
-    public static WindField Instance { get; private set; }
+    [AutoStaticsCleanup] public static WindField Instance { get; private set; }
 
     [Header("Profile table")]
     [Tooltip("Optional. If assigned, wind comes from this altitude table and the power-law settings below are ignored.")]
