@@ -41,6 +41,22 @@ public class AtmosphereRendererFeature : ScriptableRendererFeature
         [Tooltip("Sun's apparent radius in radians. Earth = 0.004675.")]
         public float sunAngularRadius = 0.004675f;
 
+        [Header("Space")]
+        [Tooltip("Exposure multiplier when the sunlit planet fills the view from space (1 = no change). Applied smoothly.")]
+        [Range(0.01f, 1f)] public float planetExposure = 0.35f;
+        [Tooltip("Altitude in km where the exposure adaptation starts to apply.")]
+        [Min(0f)] public float exposureAdaptStartKm = 20f;
+        [Tooltip("Altitude in km where the exposure adaptation is fully applied.")]
+        [Min(1f)] public float exposureAdaptEndKm = 120f;
+        [Tooltip("How quickly exposure follows its target (per second).")]
+        [Min(0.01f)] public float exposureAdaptSpeed = 1.5f;
+
+        [Header("Stars")]
+        [Tooltip("Star brightness added to the sky.")]
+        [Min(0f)] public float starIntensity = 1f;
+        [Tooltip("Sky brightness (luminance) at which the stars have faded out completely. Stars alpha = 1 - saturate(skyBrightness / threshold).")]
+        [Min(0.0001f)] public float starThreshold = 0.02f;
+
         [Header("Debug")]
         [Tooltip("Shows a lookup table directly on screen. Use this to check the tables without any scene lighting involved.")]
         public DebugView debugView = DebugView.Off;
@@ -105,6 +121,7 @@ public class AtmosphereRendererFeature : ScriptableRendererFeature
         readonly Material material;
         readonly Settings settings;
         bool warnedAboutDepth;
+        float exposureScale = 1f;
 
         public AtmospherePass(Material material, Settings settings)
         {
@@ -172,19 +189,31 @@ public class AtmosphereRendererFeature : ScriptableRendererFeature
         void UpdateMaterial(AtmosphereCameraLuts luts)
         {
             AtmosphereSettings atmosphere = luts.settings;
+            float dropKm = PlanetRenderer.Active != null ? PlanetRenderer.Active.SurfaceDropKm : 0.002f;
+            SetSharedProperties(material, luts, dropKm);
 
             material.SetTexture("_SkyViewLut", luts.skyViewLut);
             material.SetTexture("_AerialPerspectiveLut", luts.aerialPerspectiveLut);
-            material.SetTexture("_TransmittanceLut", luts.luts.transmittanceLut);
+            material.SetTexture("_MultiScatteringLut", luts.luts.multiScatteringLut);
 
             material.SetVector("_SkyViewSize", new Vector4(luts.skyViewLut.width, luts.skyViewLut.height, 0f, 0f));
-            material.SetVector("_TransmittanceSize", new Vector4(luts.luts.transmittanceLut.width, luts.luts.transmittanceLut.height, 0f, 0f));
+            material.SetVector("_MultiScatteringSize", new Vector4(luts.luts.multiScatteringLut.width, luts.luts.multiScatteringLut.height, 0f, 0f));
             material.SetFloat("_AerialSize", luts.aerialSize);
-            material.SetFloat("_AerialDepthKm", luts.aerialDepthKm);
+            material.SetFloat("_AerialDepthKm", luts.aerialDepthEffectiveKm);
 
-            material.SetFloat("_GroundRadius", atmosphere.groundRadiusKm);
-            material.SetFloat("_TopRadius", atmosphere.TopRadiusKm);
+            material.SetVector("_RayleighScattering", atmosphere.rayleighScattering);
+            material.SetFloat("_RayleighScaleHeight", atmosphere.rayleighScaleHeightKm);
+            material.SetFloat("_MieScattering", atmosphere.mieScattering);
+            material.SetFloat("_MieAbsorption", atmosphere.mieAbsorption);
+            material.SetFloat("_MieScaleHeight", atmosphere.mieScaleHeightKm);
+            material.SetFloat("_MieAsymmetry", atmosphere.mieAsymmetry);
+            material.SetVector("_OzoneAbsorption", atmosphere.ozoneAbsorption);
+            material.SetFloat("_OzoneCenter", atmosphere.ozoneCenterKm);
+            material.SetFloat("_OzoneHalfWidth", atmosphere.ozoneHalfWidthKm);
+
             material.SetFloat("_CameraAltitudeKm", luts.cameraAltitudeKm);
+            material.SetFloat("_TrueAltitudeKm", luts.trueAltitudeKm);
+            material.SetFloat("_CameraOutside", luts.cameraOutside ? 1f : 0f);
             material.SetFloat("_SunCos", luts.sunZenithCos);
             material.SetVector("_SunDirection", luts.sunDirectionWorld);
             material.SetVector("_AtmosphereAxisX", luts.localAxisX);
@@ -194,10 +223,45 @@ public class AtmosphereRendererFeature : ScriptableRendererFeature
             material.SetFloat("_SkyExposure", settings.exposure);
             material.SetFloat("_ApplyToneCurve", settings.applyToneCurve ? 1f : 0f);
             material.SetFloat("_SunAngularRadius", settings.sunAngularRadius);
+            material.SetFloat("_StarIntensity", settings.starIntensity);
+            material.SetFloat("_StarThreshold", settings.starThreshold);
+
+            UpdateExposureScale(luts, atmosphere);
+            material.SetFloat("_ExposureScale", exposureScale);
 
             material.SetFloat("_DebugView", (float)settings.debugView);
             material.SetFloat("_DebugScale", settings.debugScale);
             material.SetFloat("_DebugDepth", settings.debugDepth);
         }
+
+        // Exposure drops as the sunlit planet fills the view from space, and eases toward its target.
+        void UpdateExposureScale(AtmosphereCameraLuts luts, AtmosphereSettings atmosphere)
+        {
+            Camera camera = luts.targetCamera;
+            float radius = atmosphere.groundRadiusKm;
+            float planetAngularRadius = Mathf.Asin(Mathf.Clamp01(radius / (radius + luts.trueAltitudeKm)));
+            float angleToNadir = Mathf.Acos(Mathf.Clamp(-camera.transform.forward.y, -1f, 1f));
+            float verticalFov = camera.fieldOfView * Mathf.Deg2Rad;
+
+            // About how much of the view the planet covers: 0 when it is out of frame, 1 when it fills it.
+            float coverage = Mathf.Clamp01(0.5f + (planetAngularRadius - angleToNadir) / verticalFov);
+            float lit = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-0.1f, 0.3f, luts.sunZenithCos));
+            float space = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(settings.exposureAdaptStartKm, Mathf.Max(settings.exposureAdaptEndKm, settings.exposureAdaptStartKm + 1f), luts.trueAltitudeKm));
+
+            float target = Mathf.Lerp(1f, settings.planetExposure, coverage * lit * space);
+            float follow = 1f - Mathf.Exp(-settings.exposureAdaptSpeed * Time.unscaledDeltaTime);
+            exposureScale = Mathf.Lerp(exposureScale, target, follow);
+        }
+    }
+
+    /// <summary>Properties both the planet shader and the composite shader read (transmittance table, radii, planet height).</summary>
+    public static void SetSharedProperties(Material material, AtmosphereCameraLuts luts, float surfaceDropKm)
+    {
+        AtmosphereSettings atmosphere = luts.settings;
+        material.SetTexture("_TransmittanceLut", luts.luts.transmittanceLut);
+        material.SetVector("_TransmittanceSize", new Vector4(luts.luts.transmittanceLut.width, luts.luts.transmittanceLut.height, 0f, 0f));
+        material.SetFloat("_GroundRadius", atmosphere.groundRadiusKm);
+        material.SetFloat("_TopRadius", atmosphere.TopRadiusKm);
+        material.SetFloat("_PlanetCameraHeightKm", luts.trueAltitudeKm + surfaceDropKm);
     }
 }

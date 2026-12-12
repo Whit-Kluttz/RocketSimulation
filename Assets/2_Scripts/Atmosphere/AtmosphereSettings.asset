@@ -19,7 +19,7 @@ MonoBehaviour:
   rayleighScattering: {x: 0.005802, y: 0.013558, z: 0.0331}
   rayleighScaleHeightKm: 8
   mieScattering: 0.003996
-  mieAbsorption: 0.00444
+  mieAbsorption: 0.000444
   mieScaleHeightKm: 1.2
   mieAsymmetry: 0.8
   ozoneAbsorption: {x: 0.00065, y: 0.001881, z: 0.000085}

@@ -233,20 +233,11 @@ void SkyViewLut(uint3 id : SV_DispatchThreadID)
     float3 luminance = float3(0.0, 0.0, 0.0);
     MarchSegment(origin, dir, sunDir, 0.0, tMax, _SkyViewSteps, throughput, luminance);
 
-    // The planet's own diffuse ground, lit by the sun.
-    if (hitsGround)
-    {
-        float3 groundPoint = origin + dir * tMax;
-        float3 normal = groundPoint / length(groundPoint);
-        float cosSun = dot(normal, sunDir);
-        if (cosSun > 0.0)
-        {
-            float3 groundLight = (_GroundAlbedo / PI) * cosSun * TransmittanceToTop(_GroundRadius, cosSun);
-            luminance += throughput * groundLight;
-        }
-    }
-
-    _SkyViewLut[id.xy] = float4(luminance, 1.0);
+    // Rays that hit the ground stop at the hit point. The planet surface itself is drawn by the planet
+    // renderer, so no ground color is added here. Alpha holds the mean transmittance to the end of the ray,
+    // which the composite uses to dim the planet surface (it is 1 for rays that leave the atmosphere).
+    float meanTransmittance = dot(throughput, float3(1.0, 1.0, 1.0)) / 3.0;
+    _SkyViewLut[id.xy] = float4(luminance, meanTransmittance);
 }
 
 [numthreads(8, 8, 1)]

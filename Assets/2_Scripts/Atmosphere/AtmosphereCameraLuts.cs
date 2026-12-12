@@ -35,15 +35,23 @@ public partial class AtmosphereCameraLuts : MonoBehaviour
     [Header("Aerial-perspective volume")]
     [Tooltip("Cells along x, y and depth. The paper uses 32.")]
     [Range(8, 64)] public int aerialSize = 32;
-    [Tooltip("Depth range in km. The paper uses 32.")]
+    [Tooltip("Minimum depth range in km. The paper uses 32. The range grows with altitude (to the horizon distance) up to the maximum below.")]
     [Min(1f)] public float aerialDepthKm = 32f;
+    [Tooltip("Largest depth range in km the volume stretches to as the camera climbs. Slices get coarser as this grows.")]
+    [Min(1f)] public float aerialMaxDepthKm = 400f;
     [Tooltip("Steps inside each depth slice. This is a choice of mine, not a number from the paper.")]
     [Range(1, 8)] public int aerialStepsPerSlice = 2;
 
     [Header("Output")]
     [ReadOnlyField] public RenderTexture skyViewLut;
     [ReadOnlyField] public RenderTexture aerialPerspectiveLut;
+    [Tooltip("Camera altitude clamped to inside the atmosphere. This is what the tables are built with.")]
     [ReadOnlyField] public float cameraAltitudeKm;
+    [Tooltip("Real camera altitude. Above the atmosphere height the composite ray-marches the shell instead of using the tables.")]
+    [ReadOnlyField] public float trueAltitudeKm;
+    [ReadOnlyField] public bool cameraOutside;
+    [Tooltip("Depth range the aerial-perspective volume is currently built over.")]
+    [ReadOnlyField] public float aerialDepthEffectiveKm;
     [ReadOnlyField] public float sunZenithCos;
 
     // Read by the renderer feature (step 8).
@@ -79,9 +87,16 @@ public partial class AtmosphereCameraLuts : MonoBehaviour
         if (settings == null || luts == null || skyShader == null || targetCamera == null || sun == null) return;
         if (luts.transmittanceLut == null || luts.multiScatteringLut == null) return;
 
-        // Camera height above ground, kept just inside the atmosphere (the maths assumes the camera is in it).
-        float altitudeKm = Mathf.Clamp(targetCamera.transform.position.y * 0.001f, 0.001f, settings.atmosphereHeightKm - 0.001f);
+        // The tables assume the camera is inside the atmosphere, so they are built with a clamped altitude.
+        // Above the atmosphere the composite ray-marches the shell with the true altitude instead.
+        trueAltitudeKm = Mathf.Max(targetCamera.transform.position.y * 0.001f, 0.001f);
+        cameraOutside = trueAltitudeKm >= settings.atmosphereHeightKm;
+        float altitudeKm = Mathf.Min(trueAltitudeKm, settings.atmosphereHeightKm - 0.001f);
         cameraAltitudeKm = altitudeKm;
+
+        // Aerial-perspective range grows with altitude: out to the horizon distance, between the minimum and maximum.
+        float horizonKm = Mathf.Sqrt(trueAltitudeKm * (2f * settings.groundRadiusKm + trueAltitudeKm));
+        aerialDepthEffectiveKm = Mathf.Clamp(horizonKm, aerialDepthKm, Mathf.Max(aerialDepthKm, aerialMaxDepthKm));
 
         // Local frame: +Y up, the sun's horizontal direction as +X.
         Vector3 toSun = -sun.transform.forward;
@@ -114,7 +129,7 @@ public partial class AtmosphereCameraLuts : MonoBehaviour
         cs.SetInt("_SkyViewSteps", skyViewSteps);
         cs.SetInt("_AerialSize", aerialSize);
         cs.SetInt("_AerialStepsPerSlice", aerialStepsPerSlice);
-        cs.SetFloat("_AerialDepthKm", aerialDepthKm);
+        cs.SetFloat("_AerialDepthKm", aerialDepthEffectiveKm);
         cs.SetInt("_TransmittanceWidth", luts.transmittanceLut.width);
         cs.SetInt("_TransmittanceHeight", luts.transmittanceLut.height);
         cs.SetInt("_MultiScatteringWidth", luts.multiScatteringLut.width);
