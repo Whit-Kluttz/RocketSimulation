@@ -46,9 +46,9 @@ public class DebugManager : MonoBehaviour
         DrawRocketTrajectory(weathercock);
         DrawWindVector(windfield, weathercock.transform.position);
 
-        Debug.Log($"Angle of Attack: {angleOfAttack:F2}°, Velocity: {velocity}, Speed: {speed:F2}, " +
-            $"Travel Direction: {travelDir}, Nose Direction: {noseDir}, Relative Air: {relativeAir}, " +
-            $"Wind Speed: {windSpeed:F2}, Wind Direction: {windDirection}");
+        //Debug.Log($"Angle of Attack: {angleOfAttack:F2}°, Velocity: {velocity}, Speed: {speed:F2}, " +
+        //    $"Travel Direction: {travelDir}, Nose Direction: {noseDir}, Relative Air: {relativeAir}, " +
+        //    $"Wind Speed: {windSpeed:F2}, Wind Direction: {windDirection}");
     }
     
     /// <summary>

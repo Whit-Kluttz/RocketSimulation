@@ -1,0 +1,75 @@
+// Step 4: transmittance lookup table.
+// Each texel stores how much light survives a straight trip from a point at distance r from the
+// planet's center, heading in a direction with zenith cosine mu, out to the top of the atmosphere.
+// The table layout follows the parameterization in Bruneton and Neyret 2008, section 4,
+// which the Hillaire paper (section 5.2) says to use. Units: kilometers and 1/kilometer.
+#pragma kernel TransmittanceLut
+
+RWTexture2D<float4> _TransmittanceLut;
+
+uint _LutWidth;
+uint _LutHeight;
+int _SampleCount;
+
+float _GroundRadius;
+float _TopRadius;
+
+float4 _RayleighScattering;   // xyz used
+float _RayleighScaleHeight;
+float _MieExtinction;         // scattering + absorption
+float _MieScaleHeight;
+float4 _OzoneAbsorption;      // xyz used
+float _OzoneCenter;
+float _OzoneHalfWidth;
+
+// Table coordinates run from half a texel in to half a texel in, so remap to a clean 0..1 range.
+float UnitRangeFromTexCoord(float coord, float size)
+{
+    return (coord - 0.5 / size) / (1.0 - 1.0 / size);
+}
+
+// Total extinction per km (red, green, blue) at an altitude in km above the ground.
+float3 ExtinctionAt(float altitudeKm)
+{
+    float3 rayleigh = _RayleighScattering.xyz * exp(-altitudeKm / _RayleighScaleHeight);
+    float3 mie = _MieExtinction.xxx * exp(-altitudeKm / _MieScaleHeight);
+    float ozoneDensity = max(0.0, 1.0 - abs(altitudeKm - _OzoneCenter) / _OzoneHalfWidth);
+    return rayleigh + mie + _OzoneAbsorption.xyz * ozoneDensity;
+}
+
+[numthreads(8, 8, 1)]
+void TransmittanceLut(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= _LutWidth || id.y >= _LutHeight) return;
+
+    float2 uv = (float2(id.xy) + 0.5) / float2(_LutWidth, _LutHeight);
+    float xMu = UnitRangeFromTexCoord(uv.x, (float)_LutWidth);
+    float xR = UnitRangeFromTexCoord(uv.y, (float)_LutHeight);
+
+    // Distance from the planet's center to the horizon point on the top boundary.
+    float horizonDist = sqrt(_TopRadius * _TopRadius - _GroundRadius * _GroundRadius);
+
+    // Vertical axis: radius r. Horizontal axis: distance d to the top boundary along the ray,
+    // running from straight up (shortest) to the horizon ray (longest).
+    float rho = horizonDist * xR;
+    float r = sqrt(rho * rho + _GroundRadius * _GroundRadius);
+    float dMin = _TopRadius - r;
+    float dMax = rho + horizonDist;
+    float d = dMin + xMu * (dMax - dMin);
+
+    // Zenith cosine of the ray, from the law of cosines on the triangle (planet center, start, hit point).
+    float mu = (d == 0.0) ? 1.0 : (horizonDist * horizonDist - rho * rho - d * d) / (2.0 * r * d);
+    mu = clamp(mu, -1.0, 1.0);
+
+    // Add up extinction along the ray (midpoint rule), then convert optical depth to transmittance.
+    float stepLength = d / _SampleCount;
+    float3 opticalDepth = 0.0;
+    for (int i = 0; i < _SampleCount; i++)
+    {
+        float t = (i + 0.5) * stepLength;
+        float radius = sqrt(t * t + 2.0 * r * mu * t + r * r);
+        opticalDepth += ExtinctionAt(radius - _GroundRadius) * stepLength;
+    }
+
+    _TransmittanceLut[id.xy] = float4(exp(-opticalDepth), 1.0);
+}
