@@ -1,0 +1,193 @@
+// Step 5: multiple-scattering lookup table (Hillaire 2020, section 5.5).
+// Each texel stores PsiMs, a unitless-per-steradian factor. At render time it is multiplied by the sun's
+// illuminance and by the local scattering coefficient to add all scattering orders of two and above.
+//
+// For one point in the atmosphere and one sun direction this shader computes:
+//   L2nd = average over 64 directions of L'   (equation 5, with an isotropic phase function)
+//   fms  = average over 64 directions of Lf   (equation 7)
+//   PsiMs = L2nd / (1 - fms)                  (equations 9 and 10)
+// where L' (equation 6) is single scattering of the sun plus light bounced off the ground, and Lf (equation 8)
+// is the energy transfer with no shadowing and no phase function.
+//
+// Table layout (section 5.5.2): u = 0.5 + 0.5 * cos(sun zenith angle), v = altitude / atmosphere height.
+// Both are remapped so the first and last texel centers sit exactly on 0 and 1, like the transmittance table.
+// Units: kilometers and 1/kilometer.
+#pragma kernel MultiScatteringLut
+
+#define DIRECTION_COUNT 64
+#define ISOTROPIC_PHASE 0.07957747   // 1 / (4 pi)
+#define PI 3.14159265
+#define GOLDEN_ANGLE 2.39996323
+
+RWTexture2D<float4> _MultiScatteringLut;
+Texture2D<float4> _TransmittanceLut;
+
+int _LutWidth;
+int _LutHeight;
+int _StepCount;
+int _TransmittanceWidth;
+int _TransmittanceHeight;
+
+float _GroundRadius;
+float _TopRadius;
+float _GroundAlbedo;
+
+float4 _RayleighScattering;   // xyz used
+float _RayleighScaleHeight;
+float _MieScattering;
+float _MieAbsorption;
+float _MieScaleHeight;
+float4 _OzoneAbsorption;      // xyz used
+float _OzoneCenter;
+float _OzoneHalfWidth;
+
+float UnitRangeFromTexCoord(float coord, float size)
+{
+    return (coord - 0.5 / size) / (1.0 - 1.0 / size);
+}
+
+float TexCoordFromUnitRange(float x, float size)
+{
+    return 0.5 / size + x * (1.0 - 1.0 / size);
+}
+
+// Bilinear read of the transmittance table, done by hand so no sampler state is needed.
+float3 SampleTransmittance(float2 uv)
+{
+    float2 size = float2(_TransmittanceWidth, _TransmittanceHeight);
+    float2 pos = uv * size - 0.5;
+    float2 baseCoord = floor(pos);
+    float2 f = pos - baseCoord;
+
+    int2 maxCoord = int2(_TransmittanceWidth - 1, _TransmittanceHeight - 1);
+    int2 p0 = clamp(int2(baseCoord), int2(0, 0), maxCoord);
+    int2 p1 = clamp(int2(baseCoord) + int2(1, 1), int2(0, 0), maxCoord);
+
+    float3 a = _TransmittanceLut.Load(int3(p0.x, p0.y, 0)).rgb;
+    float3 b = _TransmittanceLut.Load(int3(p1.x, p0.y, 0)).rgb;
+    float3 c = _TransmittanceLut.Load(int3(p0.x, p1.y, 0)).rgb;
+    float3 d = _TransmittanceLut.Load(int3(p1.x, p1.y, 0)).rgb;
+    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+}
+
+// Transmittance from radius r, in a direction with zenith cosine mu, out to the top of the atmosphere.
+// Same layout as the table built in step 4. Only valid for rays that do not hit the ground.
+float3 TransmittanceToTop(float r, float mu)
+{
+    r = clamp(r, _GroundRadius, _TopRadius);
+    mu = clamp(mu, -1.0, 1.0);
+
+    float horizonDist = sqrt(_TopRadius * _TopRadius - _GroundRadius * _GroundRadius);
+    float rho = sqrt(max(r * r - _GroundRadius * _GroundRadius, 0.0));
+    float d = max(0.0, -r * mu + sqrt(max(r * r * mu * mu - r * r + _TopRadius * _TopRadius, 0.0)));
+    float dMin = _TopRadius - r;
+    float dMax = rho + horizonDist;
+
+    float xMu = saturate((d - dMin) / max(dMax - dMin, 1e-6));
+    float xR = saturate(rho / horizonDist);
+    float2 uv = float2(TexCoordFromUnitRange(xMu, (float)_TransmittanceWidth),
+                       TexCoordFromUnitRange(xR, (float)_TransmittanceHeight));
+    return SampleTransmittance(uv);
+}
+
+// Transmittance toward the sun, or zero if the planet blocks it.
+float3 SunTransmittance(float r, float mu)
+{
+    float disc = r * r * mu * mu - (r - _GroundRadius) * (r + _GroundRadius);
+    if (mu < 0.0 && disc >= 0.0) return float3(0.0, 0.0, 0.0);
+    return TransmittanceToTop(r, mu);
+}
+
+// Scattering and extinction coefficients (per km) at an altitude in km.
+void Medium(float altitude, out float3 scattering, out float3 extinction)
+{
+    float rayleighDensity = exp(-altitude / _RayleighScaleHeight);
+    float mieDensity = exp(-altitude / _MieScaleHeight);
+    float ozoneDensity = max(0.0, 1.0 - abs(altitude - _OzoneCenter) / _OzoneHalfWidth);
+
+    scattering = _RayleighScattering.xyz * rayleighDensity + _MieScattering * mieDensity;
+    extinction = scattering + _MieAbsorption * mieDensity + _OzoneAbsorption.xyz * ozoneDensity;
+}
+
+[numthreads(8, 8, 1)]
+void MultiScatteringLut(uint3 id : SV_DispatchThreadID)
+{
+    if ((int)id.x >= _LutWidth || (int)id.y >= _LutHeight) return;
+
+    float2 uv = (float2(id.xy) + 0.5) / float2(_LutWidth, _LutHeight);
+    float sunCos = 2.0 * UnitRangeFromTexCoord(uv.x, (float)_LutWidth) - 1.0;
+    float altitude = UnitRangeFromTexCoord(uv.y, (float)_LutHeight) * (_TopRadius - _GroundRadius);
+
+    // Local frame: the planet's center is the origin and "up" at the sample point is +Y.
+    float startRadius = _GroundRadius + altitude;
+    float3 origin = float3(0.0, startRadius, 0.0);
+    float3 sunDir = float3(sqrt(max(0.0, 1.0 - sunCos * sunCos)), sunCos, 0.0);
+
+    float3 secondOrder = float3(0.0, 0.0, 0.0);   // L2nd
+    float3 transfer = float3(0.0, 0.0, 0.0);      // fms
+
+    for (int i = 0; i < DIRECTION_COUNT; i++)
+    {
+        // Evenly spread directions over the whole sphere (spherical Fibonacci points).
+        float z = 1.0 - 2.0 * (i + 0.5) / DIRECTION_COUNT;
+        float phi = i * GOLDEN_ANGLE;
+        float ringRadius = sqrt(max(0.0, 1.0 - z * z));
+        float3 dir = float3(ringRadius * cos(phi), z, ringRadius * sin(phi));
+
+        // Where does this ray end? At the top of the atmosphere, or at the ground if it hits it.
+        float b = dot(origin, dir);
+        float topDisc = b * b + (_TopRadius - startRadius) * (_TopRadius + startRadius);
+        float tMax = -b + sqrt(max(topDisc, 0.0));
+
+        float groundDisc = b * b - (startRadius - _GroundRadius) * (startRadius + _GroundRadius);
+        bool hitsGround = (groundDisc >= 0.0) && (b < 0.0);
+        if (hitsGround) tMax = -b - sqrt(groundDisc);
+        tMax = max(tMax, 0.0);
+
+        float stepLength = tMax / _StepCount;
+        float3 throughput = float3(1.0, 1.0, 1.0);
+        float3 rayLuminance = float3(0.0, 0.0, 0.0);   // L'
+        float3 rayTransfer = float3(0.0, 0.0, 0.0);    // Lf
+
+        for (int s = 0; s < _StepCount; s++)
+        {
+            float3 p = origin + dir * ((s + 0.5) * stepLength);
+            float r = length(p);
+            float3 scattering, extinction;
+            Medium(max(r - _GroundRadius, 0.0), scattering, extinction);
+
+            // Integrate scattering over the step analytically, assuming the medium is constant within it.
+            float3 stepTransmittance = exp(-extinction * stepLength);
+            float3 scatterIntegral = (scattering - scattering * stepTransmittance) / max(extinction, 1e-8);
+
+            float3 sunLight = SunTransmittance(r, dot(p, sunDir) / r);
+
+            rayTransfer += throughput * scatterIntegral;
+            rayLuminance += throughput * sunLight * scatterIntegral * ISOTROPIC_PHASE;
+            throughput *= stepTransmittance;
+        }
+
+        // Light bounced off the ground (a perfectly diffuse surface).
+        if (hitsGround)
+        {
+            float3 groundPoint = origin + dir * tMax;
+            float3 normal = groundPoint / length(groundPoint);
+            float cosSun = dot(normal, sunDir);
+            if (cosSun > 0.0)
+            {
+                float3 groundLight = (_GroundAlbedo / PI) * cosSun * TransmittanceToTop(_GroundRadius, cosSun);
+                rayLuminance += throughput * groundLight;
+            }
+        }
+
+        // Averaging over the sphere is the integral against an isotropic phase function.
+        secondOrder += rayLuminance / DIRECTION_COUNT;
+        transfer += rayTransfer / DIRECTION_COUNT;
+    }
+
+    // Safety clamp: the transfer factor must stay below 1 or the geometric series blows up.
+    transfer = min(transfer, float3(0.999, 0.999, 0.999));
+    float3 psiMs = secondOrder / (1.0 - transfer);
+
+    _MultiScatteringLut[id.xy] = float4(psiMs, 1.0);
+}

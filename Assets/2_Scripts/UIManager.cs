@@ -33,6 +33,9 @@ public class UIManager : MonoBehaviour
         string fuelText = rocketManager.propulsion != null
             ? $"{rocketManager.propulsion.fuelAmount:F1} kg"
             : "Unavailable";
+        string positionText = rocketManager.weathercock != null
+            ? FormatPosition(rocketManager.weathercock.transform.position)
+            : "Unavailable";
 
         string windText = "Unavailable";
         string turbulenceText = "Unavailable";
@@ -52,7 +55,7 @@ public class UIManager : MonoBehaviour
                 : "Disabled";
         }
 
-        Rect panelRect = new Rect(16f, 16f, 320f, 135f);
+        Rect panelRect = new Rect(16f, 16f, 320f, 160f);
         Color previousColor = GUI.color;
         GUI.color = new Color(0f, 0f, 0f, 0.65f);
         GUI.DrawTexture(panelRect, Texture2D.whiteTexture);
@@ -71,7 +74,13 @@ public class UIManager : MonoBehaviour
 
         GUI.Label(
             panelRect,
-            $"Speed: {speedText}\nFuel: {fuelText}\nWind: {windText}\nTurbulence: {turbulenceText}",
+            $"Speed: {speedText}\nFuel: {fuelText}\nPosition: {positionText}\n" +
+            $"Wind: {windText}\nTurbulence: {turbulenceText}",
             statsStyle);
+    }
+
+    string FormatPosition(Vector3 position)
+    {
+        return $"({position.x:F1}, {position.y:F1}, {position.z:F1})";
     }
 }

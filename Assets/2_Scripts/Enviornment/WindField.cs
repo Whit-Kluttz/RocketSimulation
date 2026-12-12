@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Unity.Collections;
 using UnityEngine;
 
@@ -48,6 +49,10 @@ public class WindField : MonoBehaviour
 
     [Tooltip("Number of random waves per gust component. More = smoother, less repetitive, slower.")]
     [Range(8, 64)] public int modeCount = 32;
+
+    [Header("Wind Effects")]
+    [Tooltip("Authored wind effects whose velocity contributions are added to the base wind.")]
+    public List<WindEffectZone> zones = new List<WindEffectZone>();
 
     [Header("References")]
     [ReadOnlyField] public float currSpeed = 0f;
@@ -114,7 +119,45 @@ public class WindField : MonoBehaviour
             wind += currGust;
         }
 
+        wind += GetZoneWind(worldPosition, time);
         return wind;
+    }
+
+    public void RegisterZone(WindEffectZone zone)
+    {
+        if (zone != null && !zones.Contains(zone))
+        {
+            zones.Add(zone);
+        }
+    }
+
+    public void UnregisterZone(WindEffectZone zone)
+    {
+        if (zone != null)
+        {
+            zones.Remove(zone);
+        }
+    }
+
+    Vector3 GetZoneWind(Vector3 worldPosition, float time)
+    {
+        Vector3 zoneWind = Vector3.zero;
+        for (int i = zones.Count - 1; i >= 0; i--)
+        {
+            WindEffectZone zone = zones[i];
+            if (zone == null)
+            {
+                zones.RemoveAt(i);
+                continue;
+            }
+
+            if (zone.IsActive)
+            {
+                zoneWind += zone.GetWindContribution(worldPosition, time);
+            }
+        }
+
+        return zoneWind;
     }
 
     void MeanWind(float height, out float speed, out float yaw)
