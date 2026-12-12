@@ -5,8 +5,10 @@ public class UIManager : MonoBehaviour
     RocketManager rocketManager;
     WindField windField;
     public AtmosphereLuts atmosphereLuts;
+    public AtmosphereCameraLuts atmosphereCameraLuts;
     GUIStyle statsStyle;
     GUIStyle skyViewTableStyle;
+    GUIStyle multiScatteringTableStyle;
 
     void Start()
     {
@@ -23,6 +25,10 @@ public class UIManager : MonoBehaviour
         if (atmosphereLuts == null)
         {
             atmosphereLuts = FindFirstObjectByType<AtmosphereLuts>();
+        }
+        if (atmosphereCameraLuts == null)
+        {
+            atmosphereCameraLuts = FindFirstObjectByType<AtmosphereCameraLuts>();
         }
     }
 
@@ -84,10 +90,11 @@ public class UIManager : MonoBehaviour
             $"Wind: {windText}\nTurbulence: {turbulenceText}",
             statsStyle);
 
+        DrawMultiScatteringTable();
         DrawSkyViewTable();
     }
 
-    void DrawSkyViewTable()
+    void DrawMultiScatteringTable()
     {
         if (atmosphereLuts == null || atmosphereLuts.multiScatteringLut == null)
         {
@@ -95,9 +102,39 @@ public class UIManager : MonoBehaviour
         }
 
         float padding = Screen.width * 0.03f;
+        float tableSize = 256f * 0.7f * 0.5f;
+        Rect tableRect = new Rect(padding, Screen.height - tableSize - padding, tableSize, tableSize);
+
+        if (multiScatteringTableStyle == null)
+        {
+            multiScatteringTableStyle = new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                fontSize = 5,
+                wordWrap = true
+            };
+            multiScatteringTableStyle.normal.textColor = Color.white;
+        }
+
+        DrawLutPreview(
+            atmosphereLuts.multiScatteringLut,
+            tableRect,
+            "Multi-scattering LUT",
+            "x: cos(θsun) -1..+1",
+            "y: altitude: ground → space",
+            multiScatteringTableStyle);
+    }
+
+    void DrawSkyViewTable()
+    {
+        if (atmosphereCameraLuts == null || atmosphereCameraLuts.skyViewLut == null)
+        {
+            return;
+        }
+
+        float padding = Screen.width * 0.03f;
         float tableSize = 256f * 0.7f;
         Rect tableRect = new Rect(Screen.width - tableSize - padding, padding, tableSize, tableSize);
-        Rect textureRect = new Rect(tableRect.x + 8f, tableRect.y + 28f, tableRect.width - 16f, tableRect.height - 52f);
 
         if (skyViewTableStyle == null)
         {
@@ -110,6 +147,26 @@ public class UIManager : MonoBehaviour
             skyViewTableStyle.normal.textColor = Color.white;
         }
 
+        DrawLutPreview(
+            atmosphereCameraLuts.skyViewLut,
+            tableRect,
+            "Atmosphere Sky-View LUT",
+            "x: longitude u = 0..2π (wraps)",
+            "y: latitude: -90° ground | 0° horizon | +90° space",
+            skyViewTableStyle);
+    }
+
+    void DrawLutPreview(RenderTexture texture, Rect tableRect, string title, string xAxis, string yAxis, GUIStyle labelStyle)
+    {
+        float border = Mathf.Max(4f, tableRect.width * 0.03f);
+        float titleHeight = Mathf.Max(12f, tableRect.height * 0.1f);
+        float axisHeight = Mathf.Max(10f, tableRect.height * 0.1f);
+        Rect textureRect = new Rect(
+            tableRect.x + border,
+            tableRect.y + titleHeight + border,
+            tableRect.width - border * 2f,
+            tableRect.height - titleHeight - axisHeight - border * 2f);
+
         Color previousColor = GUI.color;
         GUI.color = new Color(0f, 0f, 0f, 0.65f);
         GUI.DrawTexture(tableRect, Texture2D.whiteTexture);
@@ -117,19 +174,14 @@ public class UIManager : MonoBehaviour
 
         Matrix4x4 previousMatrix = GUI.matrix;
         GUIUtility.ScaleAroundPivot(new Vector2(1f, -1f), textureRect.center);
-        GUI.DrawTexture(textureRect, atmosphereLuts.multiScatteringLut, ScaleMode.StretchToFill, false);
+        GUI.DrawTexture(textureRect, texture, ScaleMode.StretchToFill, false);
         GUI.matrix = previousMatrix;
 
-        GUI.Label(new Rect(tableRect.x + 8f, tableRect.y + 4f, tableRect.width - 16f, 20f),
-            "Sky-view preview (multi-scattering)", skyViewTableStyle);
-        GUI.Label(new Rect(tableRect.x + 8f, tableRect.y + tableRect.height - 25f, tableRect.width - 16f, 20f),
-            "x = cos(θsun): -1 ← horizon → +1", skyViewTableStyle);
-
-        string topAltitude = atmosphereLuts.settings != null
-            ? $"{atmosphereLuts.settings.atmosphereHeightKm:F0} km"
-            : "H";
-        GUI.Label(new Rect(tableRect.x + 4f, tableRect.y + 22f, tableRect.width - 8f, 18f),
-            $"y: altitude 0 km ground → {topAltitude} space", skyViewTableStyle);
+        GUI.Label(new Rect(tableRect.x + border, tableRect.y + 1f, tableRect.width - border * 2f, titleHeight),
+            title, labelStyle);
+        GUI.Label(new Rect(tableRect.x + border, tableRect.y + tableRect.height - axisHeight, tableRect.width - border * 2f, axisHeight),
+            xAxis, labelStyle);
+        GUI.Label(new Rect(textureRect.x, textureRect.y, textureRect.width, axisHeight), yAxis, labelStyle);
         GUI.color = previousColor;
     }
 
