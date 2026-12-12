@@ -49,6 +49,7 @@ public class MainMenuManager : MonoBehaviour
     int ignoreInputFrame = -1; // the frame we came back from the data screen; its key press was meant for that screen
     bool cursorVisible = true;
     int selected;
+    Vector2 lastMousePosition;
 
     void Start()
     {
@@ -120,6 +121,9 @@ public class MainMenuManager : MonoBehaviour
 
         Vector2 position = mouse.position.ReadValue();
         bool click = mouse.leftButton.wasPressedThisFrame;
+        // Hover only selects when the mouse moves, so a pointer resting over a line doesn't undo Up/Down presses.
+        bool moved = position != lastMousePosition;
+        lastMousePosition = position;
 
         if (click && IsOver(titleLine, position))
         {
@@ -129,11 +133,14 @@ public class MainMenuManager : MonoBehaviour
 
         if (!open) return;
 
+        float scroll = mouse.scroll.ReadValue().y;
+        if (scroll != 0f) Move(scroll > 0f ? -1 : 1);
+
         for (int i = 0; i < Count; i++)
         {
             if (!IsOver(optionLines[i], position)) continue;
 
-            if (selected != i)
+            if (selected != i && (moved || click))
             {
                 selected = i;
                 Refresh();
