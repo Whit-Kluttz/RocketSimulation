@@ -54,8 +54,8 @@ public class EnvironmentData
 /// and restyle them and save the scene. Everything is found by object name (DryMass, WindSpeed, RocketSummary...),
 /// so objects can be moved and restyled freely; anything missing at runtime is created in its default spot.
 ///
-/// This object survives the scene load (DontDestroyOnLoad). When the new scene loads, it hands itself to
-/// SimulationManager.Instance.dataManager. The data is only stored and read here; nothing applies it to the rocket or wind yet.
+/// This object survives the scene load (DontDestroyOnLoad) and only stores the data. In the simulation scene,
+/// SimulationManager.LoadMenuData (called from its Awake) reads it through DataManager.Instance and applies it.
 /// </summary>
 public partial class DataManager : MonoBehaviour
 {
@@ -212,7 +212,7 @@ public partial class DataManager : MonoBehaviour
                $"  gust scale       {wind.intensityScale}x";
     }
 
-    // Runs after the new scene's Awake/OnEnable and before its Start, so scripts can read the data from Start on.
+    // Runs after the new scene's Awake/OnEnable: the screen is gone, and SimulationManager has already pulled the data.
     void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
         if (pendingScene == null || scene.name != pendingScene) return;
@@ -223,13 +223,8 @@ public partial class DataManager : MonoBehaviour
 
         SimulationManager sim = SimulationManager.Instance;
         if (sim == null)
-        {
-            Debug.LogWarning($"DataManager: scene '{scene.name}' has no SimulationManager, so the menu data was not passed in.", this);
-            return;
-        }
-
-        sim.dataManager = this;
-        Debug.Log($"DataManager: passed menu data to SimulationManager in '{scene.name}'.\n{Describe()}", this);
+            Debug.LogWarning($"DataManager: scene '{scene.name}' has no SimulationManager, so the menu data was not used.", this);
+        // Otherwise SimulationManager already loaded the data in its Awake (SimulationManager.LoadMenuData).
     }
 
     // ---------------- Rows ----------------
