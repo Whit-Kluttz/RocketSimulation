@@ -686,6 +686,7 @@ MonoBehaviour:
   rocketManager: {fileID: 206964675}
   windfield: {fileID: 774963954}
   debugManager: {fileID: 766454266}
+  dataManager: {fileID: 0}
 --- !u!4 &766454265
 Transform:
   m_ObjectHideFlags: 0

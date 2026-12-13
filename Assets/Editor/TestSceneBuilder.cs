@@ -9,6 +9,10 @@ using UnityEngine.SceneManagement;
 /// Tools > Rocket Sim > Build City Test Scene / Build Mountain Test Scene. Each one opens its scene, replaces the
 /// "Generated_Environment" object (anything else in the scene is left alone) and saves. Safe to run again.
 /// Generated assets (terrain data, layers, materials) go in Assets/0_Scenes/Generated.
+/// Each build first makes the scene mirror BasicLaunch: everything else in the target scene is removed and every root object
+/// of BasicLaunch is copied in (rocket, camera, light, atmosphere, SimulationManager, WindField, volume, Enviornment/Wall),
+/// with their references to each other intact. BasicLaunch's ground Plane is left out, since the terrain replaces it.
+/// BasicLaunch itself is not changed. If the copy has no rocket, a RocketBody prefab is stood on the pad instead.
 /// </summary>
 public static class TestSceneBuilder
 {
@@ -16,6 +20,9 @@ public static class TestSceneBuilder
     const string MountainScene = "Assets/0_Scenes/MountainLaunch.unity";
     const string AssetFolder = "Assets/0_Scenes/Generated";
     const string RootName = "Generated_Environment";
+    const string RocketPrefab = "Assets/1_Prefabs/RocketBody.prefab";
+    const string BasicScene = "Assets/0_Scenes/BasicLaunch.unity";
+    static readonly string[] SkipFromBasic = { "Plane" };   // BasicLaunch's ground; the terrain replaces it
 
     const float TerrainSize = 4000f;   // meters per side, centred on the launch pad
     const int HeightmapResolution = 513;
@@ -27,7 +34,7 @@ public static class TestSceneBuilder
     [MenuItem("Tools/Rocket Sim/Build City Test Scene")]
     static void BuildCity()
     {
-        if (!OpenScene(CityScene)) return;
+        if (!OpenScene(CityScene) || !MirrorBasicLaunch()) return;
         Transform root = NewRoot();
 
         // Flat ground through the city, gentle hills past it.
@@ -84,7 +91,7 @@ public static class TestSceneBuilder
     [MenuItem("Tools/Rocket Sim/Build Mountain Test Scene")]
     static void BuildMountain()
     {
-        if (!OpenScene(MountainScene)) return;
+        if (!OpenScene(MountainScene) || !MirrorBasicLaunch()) return;
         Transform root = NewRoot();
 
         // A valley floor around the pad, ridged mountains around it, and one big peak to the north-east.
@@ -134,6 +141,30 @@ public static class TestSceneBuilder
         return true;
     }
 
+    // Replaces everything in the open scene (except the generated environment) with BasicLaunch's root objects.
+    // The objects are moved out of a copy of BasicLaunch loaded from disk, which is then closed without saving, so
+    // BasicLaunch's file is untouched and references between the copied objects are kept.
+    static bool MirrorBasicLaunch()
+    {
+        Scene target = SceneManager.GetActiveScene();
+        Scene basic = EditorSceneManager.OpenScene(BasicScene, OpenSceneMode.Additive);
+        if (!basic.IsValid())
+        {
+            Debug.LogError($"TestSceneBuilder: couldn't open {BasicScene}.");
+            return false;
+        }
+
+        foreach (GameObject existing in target.GetRootGameObjects())
+            if (existing.name != RootName) Object.DestroyImmediate(existing);
+
+        foreach (GameObject source in basic.GetRootGameObjects())
+            if (System.Array.IndexOf(SkipFromBasic, source.name) < 0) SceneManager.MoveGameObjectToScene(source, target);
+
+        EditorSceneManager.CloseScene(basic, true);   // discards the emptied copy; the file on disk is unchanged
+        SceneManager.SetActiveScene(target);
+        return true;
+    }
+
     static Transform NewRoot()
     {
         foreach (GameObject existing in EditorSceneManager.GetActiveScene().GetRootGameObjects())
@@ -143,6 +174,8 @@ public static class TestSceneBuilder
 
     static void Finish(string label)
     {
+        PlaceRocket();
+
         // Mountains and city edges are well past the default 1000 m far clip plane.
         Camera camera = Camera.main;
         if (camera != null && camera.farClipPlane < 6000f)
@@ -156,6 +189,31 @@ public static class TestSceneBuilder
         EditorSceneManager.SaveScene(scene);
         AssetDatabase.SaveAssets();
         Debug.Log($"TestSceneBuilder: built the {label} test environment in '{scene.name}' and saved it.");
+    }
+
+    // Stands the rocket prefab upright at the centre of the pad with its lowest point on the ground (y = 0).
+    static void PlaceRocket()
+    {
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(RocketPrefab);
+        if (prefab == null)
+        {
+            Debug.LogWarning($"TestSceneBuilder: no prefab at {RocketPrefab}, so no rocket was placed.");
+            return;
+        }
+
+        foreach (GameObject existing in EditorSceneManager.GetActiveScene().GetRootGameObjects())
+            if (PrefabUtility.GetCorrespondingObjectFromSource(existing) == prefab) return;
+
+        var rocket = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+        rocket.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+
+        Renderer[] renderers = rocket.GetComponentsInChildren<Renderer>();
+        if (renderers.Length > 0)
+        {
+            Bounds bounds = renderers[0].bounds;
+            foreach (Renderer renderer in renderers) bounds.Encapsulate(renderer.bounds);
+            rocket.transform.position = new Vector3(0f, -bounds.min.y, 0f);
+        }
     }
 
     // worldHeight(x, z) gives the ground height in meters (>= 0) at a world position; the pad circle is forced to 0.

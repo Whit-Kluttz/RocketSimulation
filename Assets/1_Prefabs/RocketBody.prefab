@@ -18,7 +18,7 @@ GameObject:
   - component: {fileID: 9205754780680209377}
   - component: {fileID: 7149058361243756281}
   m_Layer: 0
-  m_Name: Body
+  m_Name: RocketBody
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
