@@ -56,12 +56,7 @@ public partial class SimulationManager : MonoBehaviour
         if (windfield != null)
         {
             WindData wind = dataManager.environment.wind;
-            if (windfield.profile != null)
-            {
-                // A profile table overrides the speed and direction below, so drop it for this run (the asset is unchanged).
-                Debug.Log($"SimulationManager: ignoring wind profile '{windfield.profile.name}' so the menu's wind speed and direction apply.", this);
-                windfield.profile = null;
-            }
+            windfield.profile = wind.profile;   // null = no table: the speed and direction below drive the wind
             windfield.referenceSpeed = wind.referenceSpeed;
             windfield.directionDegrees = wind.directionDegrees;
             windfield.enableTurbulence = wind.enableTurbulence;

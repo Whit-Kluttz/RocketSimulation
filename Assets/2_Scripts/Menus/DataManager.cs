@@ -25,6 +25,8 @@ public class RocketData
 [Serializable]
 public class WindData
 {
+    [Tooltip("Wind table by altitude. Empty = no profile: Speed and Direction below are used instead (power-law wind).")]
+    public WindProfile profile;
     [Tooltip("Wind speed in m/s at the reference height. 0 = no wind.")]
     [Min(0f)] public float referenceSpeed = 0f;
     [Tooltip("Direction the wind blows TOWARD, as a yaw in degrees. 0 = toward +Z, 90 = toward +X.")]
@@ -65,6 +67,10 @@ public partial class DataManager : MonoBehaviour
     public RocketData rocket = new RocketData();
     public EnvironmentData environment = new EnvironmentData();
 
+    [Header("Wind")]
+    [Tooltip("Wind profiles the menu can pick from, in order. Right-click DataManager > Find Wind Profiles to fill this with every WindProfile in the project.")]
+    public WindProfile[] windProfiles = new WindProfile[0];
+
     [Header("UI")]
     [Tooltip("The UI parent for the data screen (the 'Data' object under the canvas). Hidden until a scene is picked.")]
     public RectTransform dataRoot;
@@ -101,7 +107,7 @@ public partial class DataManager : MonoBehaviour
     }
 
     readonly List<Row> rows = new List<Row>();
-    TMP_Text sceneLabel, helpLine, rocketSummary, windSummary;
+    TMP_Text sceneLabel, helpLine, rocketSummary, windSummary, windTable;
     MainMenuManager menu;
     Func<bool> launch;
     Action back;
@@ -206,6 +212,7 @@ public partial class DataManager : MonoBehaviour
                $"  burn rate        {rocket.fuelConsumption} kg/s\n" +
                $"  exhaust velocity {rocket.exhaustVelocity} m/s\n" +
                "ENVIRONMENT // WIND\n" +
+               $"  profile          {(wind.profile != null ? wind.profile.name : "none (speed + direction)")}\n" +
                $"  speed            {wind.referenceSpeed} m/s\n" +
                $"  direction        {wind.directionDegrees} deg\n" +
                $"  turbulence       {(wind.enableTurbulence ? "on" : "off")}\n" +
@@ -219,7 +226,7 @@ public partial class DataManager : MonoBehaviour
         pendingScene = null;
         isOpen = false;
         rows.Clear();   // the screen was part of the menu scene and is gone now
-        sceneLabel = helpLine = rocketSummary = windSummary = null;
+        sceneLabel = helpLine = rocketSummary = windSummary = windTable = null;
 
         SimulationManager sim = SimulationManager.Instance;
         if (sim == null)
@@ -250,12 +257,9 @@ public partial class DataManager : MonoBehaviour
                        () => $"{rocket.exhaustVelocity:0} m/s",
                        d => rocket.exhaustVelocity = Step(rocket.exhaustVelocity, d, 100f, 0f, 1e5f)));
 
-        list.Add(Value("WindSpeed", 1, e++, "Speed", "Mean wind speed at the reference height near the ground. 0 = calm.",
-                       () => $"{environment.wind.referenceSpeed:0.0} m/s",
-                       d => environment.wind.referenceSpeed = Step(environment.wind.referenceSpeed, d, 1f, 0f, 200f)));
-        list.Add(Value("WindDirection", 1, e++, "Direction", "Direction the wind blows toward. 0 = +Z (N), 90 = +X (E).",
-                       () => $"{environment.wind.directionDegrees:0} deg",
-                       d => environment.wind.directionDegrees = Mathf.Repeat(Mathf.Round(environment.wind.directionDegrees + d * 15f), 360f)));
+        list.Add(Value("WindProfile", 1, e++, "Profile", "Wind table by altitude: speed and direction come from its rows (shown below). CUSTOM = set them yourself.",
+                       () => environment.wind.profile != null ? environment.wind.profile.name.ToUpperInvariant() : "CUSTOM",
+                       d => environment.wind.profile = NextProfile(environment.wind.profile, Math.Sign(d))));
         list.Add(new Row
         {
             key = "Turbulence", group = 1, slot = e++, kind = RowKind.Toggle, label = "Turbulence",
@@ -266,6 +270,12 @@ public partial class DataManager : MonoBehaviour
         list.Add(Value("GustScale", 1, e++, "Gust scale", "Multiplies gust strength. Only used with turbulence on.",
                        () => $"{environment.wind.intensityScale:0.0}x",
                        d => environment.wind.intensityScale = Step(environment.wind.intensityScale, d, 0.1f, 0f, 100f)));
+        list.Add(Value("WindSpeed", 1, e++, "Speed", "Mean wind speed at the reference height near the ground. 0 = calm.",
+                       () => $"{environment.wind.referenceSpeed:0.0} m/s",
+                       d => environment.wind.referenceSpeed = Step(environment.wind.referenceSpeed, d, 1f, 0f, 200f)));
+        list.Add(Value("WindDirection", 1, e++, "Direction", "Direction the wind blows toward. 0 = +Z (N), 90 = +X (E).",
+                       () => $"{environment.wind.directionDegrees:0} deg",
+                       d => environment.wind.directionDegrees = Mathf.Repeat(Mathf.Round(environment.wind.directionDegrees + d * 15f), 360f)));
 
         list.Add(new Row
         {
@@ -279,6 +289,21 @@ public partial class DataManager : MonoBehaviour
         });
         return list;
     }
+
+    // Steps through CUSTOM (no profile) and then each entry of windProfiles, wrapping around.
+    WindProfile NextProfile(WindProfile current, int direction)
+    {
+        int count = windProfiles != null ? windProfiles.Length : 0;
+        if (count == 0 || direction == 0) return current;
+        int index = Array.IndexOf(windProfiles, current);           // -1 = CUSTOM
+        int next = (index + 1 + direction + count + 1) % (count + 1) - 1;
+        return next < 0 ? null : windProfiles[next];
+    }
+
+    // Speed and Direction only apply without a profile. With one picked they are hidden (and skipped by Up/Down),
+    // and the profile's own table is shown in their place.
+    bool IsShown(Row row)
+        => environment.wind.profile == null || (row.key != "WindSpeed" && row.key != "WindDirection");
 
     static Row Value(string key, int group, int slot, string label, string help, Func<string> value, Action<int> adjust)
         => new Row { key = key, group = group, slot = slot, kind = RowKind.Value, label = label, help = () => help, value = value, adjust = adjust };
@@ -301,11 +326,41 @@ public partial class DataManager : MonoBehaviour
     string WindSummaryText()
     {
         WindData wind = environment.wind;
-        string mean = wind.referenceSpeed <= 0f
-            ? "CALM"
+        string mean = wind.profile != null ? ProfileSummary(wind.profile)
+            : wind.referenceSpeed <= 0f ? "CALM"
             : $"TOWARD {Compass(wind.directionDegrees)} AT {wind.referenceSpeed:0.0} m/s";
         string gusts = wind.enableTurbulence ? $"GUSTS x{wind.intensityScale:0.0}" : "NO GUSTS";
         return $"{mean}  //  {gusts}";
+    }
+
+    static string ProfileSummary(WindProfile profile)
+    {
+        if (profile.rows == null || profile.rows.Count == 0) return $"PROFILE {profile.name.ToUpperInvariant()} (EMPTY)";
+        float min = float.MaxValue, max = float.MinValue;
+        foreach (WindProfile.Row row in profile.rows) { min = Mathf.Min(min, row.speed); max = Mathf.Max(max, row.speed); }
+        return $"PROFILE {profile.name.ToUpperInvariant()}  //  {min:0.0}-{max:0.0} m/s";
+    }
+
+    // The picked profile's rows, lowest altitude first, read-only. Empty when no profile is picked.
+    string WindTableText()
+    {
+        WindProfile profile = environment.wind.profile;
+        if (profile == null) return string.Empty;
+
+        string secondary = Hex(secondaryColor);
+        var sorted = profile.rows != null ? new List<WindProfile.Row>(profile.rows) : new List<WindProfile.Row>();
+        sorted.Sort((a, b) => a.altitude.CompareTo(b.altitude));
+
+        var text = new System.Text.StringBuilder();
+        text.Append($"<color=#{secondary}>ALTITUDE<pos=34%>SPEED<pos=64%>DIRECTION</color>");
+        if (sorted.Count == 0) text.Append($"\n<color=#{secondary}>NO ROWS IN THIS PROFILE</color>");
+        for (int i = 0; i < sorted.Count && i < TableRows; i++)
+        {
+            WindProfile.Row row = sorted[i];
+            text.Append($"\n{row.altitude:0} m<pos=34%>{row.speed:0.0} m/s<pos=64%>{row.directionDegrees:0} deg {Compass(row.directionDegrees)}");
+        }
+        if (sorted.Count > TableRows) text.Append($"\n<color=#{secondary}>+{sorted.Count - TableRows} MORE (BLENDED BY ALTITUDE)</color>");
+        return text.ToString();
     }
 
     static string Compass(float degrees)
@@ -320,12 +375,18 @@ public partial class DataManager : MonoBehaviour
     // Canvas units from the screen centre (1920x1080 reference), lined up with the main menu: its text starts at
     // x = -877, its amber accent bar is at x = -917, and the header/footer rules sit at y = +/-378.
 
-    const float ContentLeft = -877f, ContentRight = 877f, AccentX = -917f, AccentHeight = 600f;
-    const float SceneLabelY = 262f;
-    const float PanelTop = 215f, PanelHeight = 400f, PanelGap = 40f, PanelPad = 28f, BracketLength = 18f;
-    const float RowStartY = -110f, RowSpacing = 56f, RowHeight = 48f, RowFontSize = 28f;
-    const float HelpY = -228f;
-    const float ActionY = -292f, ActionSpacing = 300f, ActionWidth = 260f, ActionFontSize = 30f;
+    const float ContentLeft = -877f, ContentRight = 877f, AccentX = -917f, AccentY = -25f, AccentHeight = 680f;
+    const float SceneLabelY = 290f;
+    const float PanelTop = 245f, PanelHeight = 475f, PanelGap = 96f, PanelPad = 28f, BracketLength = 18f;
+    const float RowStartY = -110f, RowSpacing = 50f, RowHeight = 44f, RowFontSize = 28f;
+    const float HelpY = -262f;
+    const float TableIndent = 60f, TableTopY = -238f, TableFontSize = 20f;   // wind profile table, in the WIND panel
+    const int TableRows = 5;
+    // Centre divider between the panels: a sun icon 15% of the screen height (1080) above centre, with a line above and
+    // below it that stops short of the icon. The line runs the full height of the panels.
+    const float SunY = 0.15f * 1080f, SunSize = 56f, SunGap = 12f, CentreLineWidth = 2f;
+    const string SunSpritePath = "Assets/4_Visuals/UI/DataSun.png";
+    const float ActionY = -322f, ActionSpacing = 300f, ActionWidth = 260f, ActionFontSize = 30f;
     static readonly Vector2 HintPosition = new Vector2(961f, -426f);   // where the menu's FooterRight sits
 
     static readonly Vector2 Centre = new Vector2(0.5f, 0.5f);
@@ -352,18 +413,23 @@ public partial class DataManager : MonoBehaviour
         float contentWidth = ContentRight - ContentLeft;
         float panelWidth = (contentWidth - PanelGap) * 0.5f;
 
-        Bar("DataAccent", dataRoot, Centre, MiddleLeft, new Vector2(AccentX, 0f), new Vector2(3f, AccentHeight), Fade(accentColor, 0.85f));
+        Bar("DataAccent", dataRoot, Centre, MiddleLeft, new Vector2(AccentX, AccentY), new Vector2(3f, AccentHeight), Fade(accentColor, 0.85f));
         sceneLabel = Label("SceneLabel", dataRoot, Centre, MiddleLeft, new Vector2(ContentLeft, SceneLabelY),
                            new Vector2(contentWidth, 32f), 22f, accentColor, TextAlignmentOptions.Left, "// CONFIGURE MISSION");
 
         RectTransform rocketPanel = Panel("Rocket", ContentLeft, panelWidth, "ROCKET", "// MASS + PROPULSION");
         RectTransform windPanel = Panel("Environment", ContentLeft + panelWidth + PanelGap, panelWidth, "ENVIRONMENT", "// WIND");
+        CentreDivider(ContentLeft + panelWidth + PanelGap * 0.5f);
 
         Vector2 summarySize = new Vector2(panelWidth - 2f * PanelPad, 28f);
         rocketSummary = Label("RocketSummary", rocketPanel, TopLeft, MiddleLeft, new Vector2(PanelPad, -(PanelHeight - 36f)),
                               summarySize, 18f, secondaryColor, TextAlignmentOptions.Left, "");
         windSummary = Label("WindSummary", windPanel, TopLeft, MiddleLeft, new Vector2(PanelPad, -(PanelHeight - 36f)),
                             summarySize, 18f, secondaryColor, TextAlignmentOptions.Left, "");
+
+        windTable = Label("WindTable", windPanel, TopLeft, TopLeft, new Vector2(PanelPad + TableIndent, TableTopY),
+                          new Vector2(panelWidth - 2f * PanelPad - TableIndent, 180f), TableFontSize, brightColor,
+                          TextAlignmentOptions.TopLeft, "");
 
         helpLine = Label("HelpLine", dataRoot, Centre, MiddleLeft, new Vector2(ContentLeft, HelpY), new Vector2(contentWidth, 30f),
                          20f, secondaryColor, TextAlignmentOptions.Left, "");
@@ -496,6 +562,93 @@ public partial class DataManager : MonoBehaviour
         rect.sizeDelta = size;
     }
 
+    void CentreDivider(float x)
+    {
+        float lineTop = PanelTop, lineBottom = PanelTop - PanelHeight;
+        float aboveSun = SunY + SunSize * 0.5f + SunGap, belowSun = SunY - SunSize * 0.5f - SunGap;
+        Color line = Fade(brightColor, 0.35f);
+        Vector2 topCentre = new Vector2(0.5f, 1f);
+
+        Bar("CentreLine_Top", dataRoot, Centre, topCentre, new Vector2(x, lineTop), new Vector2(CentreLineWidth, lineTop - aboveSun), line);
+        Bar("CentreLine_Bottom", dataRoot, Centre, topCentre, new Vector2(x, belowSun), new Vector2(CentreLineWidth, belowSun - lineBottom), line);
+
+        Image sun = Bar("CentreSun", dataRoot, Centre, Centre, new Vector2(x, SunY), new Vector2(SunSize, SunSize), Fade(brightColor, 0.85f));
+        if (sun != null && sun.sprite == null)
+        {
+            sun.sprite = SunSprite();
+            sun.preserveAspect = true;
+        }
+    }
+
+    // The sun icon: a ring with eight rays, in white so the Image color tints it. In the editor it is saved as a PNG
+    // (so the scene can reference it); at runtime, if that's missing, it is drawn in memory instead.
+    [AutoStaticsCleanup] static Sprite runtimeSun;
+
+    Sprite SunSprite()
+    {
+#if UNITY_EDITOR
+        if (!Application.isPlaying)
+        {
+            var saved = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>(SunSpritePath);
+            if (saved != null) return saved;
+
+            string folder = System.IO.Path.GetDirectoryName(SunSpritePath);
+            System.IO.Directory.CreateDirectory(folder);
+            Texture2D drawn = DrawSun(128);
+            System.IO.File.WriteAllBytes(SunSpritePath, drawn.EncodeToPNG());
+            DestroyImmediate(drawn);
+            UnityEditor.AssetDatabase.ImportAsset(SunSpritePath);
+
+            var importer = (UnityEditor.TextureImporter)UnityEditor.AssetImporter.GetAtPath(SunSpritePath);
+            importer.textureType = UnityEditor.TextureImporterType.Sprite;
+            importer.spriteImportMode = UnityEditor.SpriteImportMode.Single;
+            importer.alphaIsTransparency = true;
+            importer.mipmapEnabled = false;
+            importer.SaveAndReimport();
+            return UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>(SunSpritePath);
+        }
+#endif
+        if (runtimeSun == null)
+        {
+            Texture2D texture = DrawSun(128);
+            runtimeSun = Sprite.Create(texture, new Rect(0f, 0f, texture.width, texture.height), new Vector2(0.5f, 0.5f), 100f);
+        }
+        return runtimeSun;
+    }
+
+    static Texture2D DrawSun(int size)
+    {
+        var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+        {
+            name = "DataSun", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear,
+        };
+        var pixels = new Color32[size * size];
+        float half = size * 0.5f, edge = 1.5f / half;   // anti-aliasing width, in the -1..1 space below
+        const float ringRadius = 0.32f, ringHalfWidth = 0.055f;
+        const float rayStart = 0.52f, rayEnd = 0.92f, rayHalfWidth = 0.05f, rayStep = Mathf.PI / 4f;
+
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            float u = (x + 0.5f - half) / half, v = (y + 0.5f - half) / half;   // -1..1
+            float radius = Mathf.Sqrt(u * u + v * v);
+            float ring = Mathf.Clamp01(0.5f - (Mathf.Abs(radius - ringRadius) - ringHalfWidth) / edge);
+
+            float angle = Mathf.Atan2(v, u);
+            float offset = angle - Mathf.Round(angle / rayStep) * rayStep;   // angle to the nearest of the 8 rays
+            float across = radius * Mathf.Abs(Mathf.Sin(offset)), along = radius * Mathf.Cos(offset);
+            float ray = Mathf.Clamp01(0.5f - (across - rayHalfWidth) / edge)
+                      * Mathf.Clamp01(0.5f - (rayStart - along) / edge)
+                      * Mathf.Clamp01(0.5f - (along - rayEnd) / edge);
+
+            byte alpha = (byte)Mathf.RoundToInt(Mathf.Max(ring, ray) * 255f);
+            pixels[y * size + x] = new Color32(255, 255, 255, alpha);
+        }
+        texture.SetPixels32(pixels);
+        texture.Apply();
+        return texture;
+    }
+
     static Color Fade(Color color, float alpha) => new Color(color.r, color.g, color.b, alpha);
 
     void Created(GameObject created)
@@ -582,7 +735,7 @@ public partial class DataManager : MonoBehaviour
         for (int i = 0; i < rows.Count; i++)
         {
             TMP_Text line = rows[i].text;
-            if (line == null || !RectTransformUtility.RectangleContainsScreenPoint(line.rectTransform, position, null)) continue;
+            if (line == null || !IsShown(rows[i]) || !RectTransformUtility.RectangleContainsScreenPoint(line.rectTransform, position, null)) continue;
 
             if (selected != i && (moved || click)) Select(i);
             if (mouse.leftButton.wasPressedThisFrame) { if (rows[i].kind == RowKind.Action) Press(i); else Adjust(i, 1); }
@@ -598,7 +751,16 @@ public partial class DataManager : MonoBehaviour
         Refresh();
     }
 
-    void Move(int direction) => Select((selected + direction + rows.Count) % rows.Count);
+    void Move(int direction)
+    {
+        int next = selected;
+        for (int n = 0; n < rows.Count; n++)
+        {
+            next = (next + direction + rows.Count) % rows.Count;
+            if (IsShown(rows[next])) break;
+        }
+        Select(next);
+    }
 
     void Adjust(int index, int direction)
     {
@@ -653,9 +815,15 @@ public partial class DataManager : MonoBehaviour
         for (int i = 0; i < rows.Count; i++)
         {
             Row row = rows[i];
-            bool isSelected = i == selected;
+            bool shown = IsShown(row);
+            bool isSelected = i == selected && shown;
             if (row.highlight != null) row.highlight.enabled = isSelected;
             if (row.text == null) continue;
+            if (!shown)
+            {
+                row.text.text = string.Empty;   // the wind profile table is drawn in this space instead
+                continue;
+            }
 
             string cursor = isSelected && cursorVisible ? $"<color=#{accent}>></color> " : NoCursor;
             string body;
@@ -680,6 +848,7 @@ public partial class DataManager : MonoBehaviour
                 : $"// CONFIGURE MISSION  //  {pendingScene.ToUpperInvariant()}";
         if (rocketSummary != null) rocketSummary.text = RocketSummaryText();
         if (windSummary != null) windSummary.text = WindSummaryText();
+        if (windTable != null) windTable.text = WindTableText();
         if (helpLine != null)
             helpLine.text = selected >= 0 && selected < rows.Count && rows[selected].help != null ? rows[selected].help() : string.Empty;
     }
@@ -730,7 +899,7 @@ public partial class DataManager : MonoBehaviour
             }
 
             // Fill in the text as it looks with nothing selected, so the layout can be judged in the editor.
-            var drawn = new List<UnityEngine.Object> { sceneLabel, helpLine, rocketSummary, windSummary };
+            var drawn = new List<UnityEngine.Object> { sceneLabel, helpLine, rocketSummary, windSummary, windTable };
             foreach (Row row in rows) { drawn.Add(row.text); drawn.Add(row.highlight); }
             drawn.RemoveAll(o => o == null);
             UnityEditor.Undo.RecordObjects(drawn.ToArray(), "Build Data UI");
@@ -748,9 +917,26 @@ public partial class DataManager : MonoBehaviour
         {
             rows.Clear();   // the runtime list is rebuilt when the screen opens
             menu = null;
-            sceneLabel = helpLine = rocketSummary = windSummary = null;
+            sceneLabel = helpLine = rocketSummary = windSummary = windTable = null;
             fontSource = null;
         }
+    }
+
+    [ContextMenu("Find Wind Profiles")]
+    void FindWindProfiles()
+    {
+        var found = new List<WindProfile>();
+        foreach (string guid in UnityEditor.AssetDatabase.FindAssets("t:WindProfile"))
+        {
+            var profile = UnityEditor.AssetDatabase.LoadAssetAtPath<WindProfile>(UnityEditor.AssetDatabase.GUIDToAssetPath(guid));
+            if (profile != null) found.Add(profile);
+        }
+        found.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
+
+        UnityEditor.Undo.RecordObject(this, "Find Wind Profiles");
+        windProfiles = found.ToArray();
+        UnityEditor.EditorUtility.SetDirty(this);
+        Debug.Log($"DataManager: found {found.Count} wind profiles: {string.Join(", ", found.ConvertAll(p => p.name))}.", this);
     }
 
     // The main menu's own label, accent bar and controls footer, which the data screen replaces while it is open.
