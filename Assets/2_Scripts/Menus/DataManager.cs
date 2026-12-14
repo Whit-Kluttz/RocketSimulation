@@ -138,6 +138,7 @@ public partial class DataManager : MonoBehaviour
             transform.SetParent(null);
         }
         DontDestroyOnLoad(gameObject);
+        FitToScreen();
     }
 
     void OnEnable() => SceneManager.sceneLoaded += OnSceneLoaded;
@@ -853,6 +854,65 @@ public partial class DataManager : MonoBehaviour
             helpLine.text = selected >= 0 && selected < rows.Count && rows[selected].help != null ? rows[selected].help() : string.Empty;
     }
 
+    // ---------------- Screen fit ----------------
+
+    const string FrameName = "UIFrame";
+    static readonly Vector2 ReferenceResolution = new Vector2(1920f, 1080f);
+
+    /// <summary>
+    /// Makes the menu canvas lay out at exactly 1920x1080 units on any window shape. The scaler's Expand mode shrinks
+    /// the UI until a 1920x1080 area fits on screen (bars at the sides or top/bottom on other shapes), and everything
+    /// under the canvas moves into UIFrame, that 1920x1080 area, so corner-pinned pieces stay inside it too.
+    /// Safe to call again: once UIFrame holds everything, it changes nothing.
+    /// </summary>
+    void FitToScreen()
+    {
+        Canvas canvas = dataRoot != null ? dataRoot.GetComponentInParent<Canvas>(true) : null;
+        if (canvas == null) return;
+        Transform root = canvas.rootCanvas.transform;
+        bool undo = !Application.isPlaying;
+
+        if (canvas.rootCanvas.TryGetComponent(out CanvasScaler scaler))
+        {
+            if (undo) RecordUndo(scaler);
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = ReferenceResolution;
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
+        }
+
+        var frame = root.Find(FrameName) as RectTransform;
+        if (frame == null)
+        {
+            frame = new GameObject(FrameName, typeof(RectTransform)).GetComponent<RectTransform>();
+            frame.SetParent(root, false);
+#if UNITY_EDITOR
+            if (undo) UnityEditor.Undo.RegisterCreatedObjectUndo(frame.gameObject, "Fit Menu To Screen");
+#endif
+        }
+        else if (undo) RecordUndo(frame);
+        frame.anchorMin = frame.anchorMax = frame.pivot = new Vector2(0.5f, 0.5f);
+        frame.anchoredPosition = Vector2.zero;
+        frame.sizeDelta = ReferenceResolution;
+        frame.SetAsFirstSibling();
+
+        var children = new List<Transform>();
+        foreach (Transform child in root) if (child != frame) children.Add(child);
+        foreach (Transform child in children)   // in order, so the draw order is kept
+        {
+#if UNITY_EDITOR
+            if (undo) { UnityEditor.Undo.SetTransformParent(child, frame, false, "Fit Menu To Screen"); continue; }
+#endif
+            child.SetParent(frame, false);
+        }
+    }
+
+    static void RecordUndo(UnityEngine.Object target)
+    {
+#if UNITY_EDITOR
+        UnityEditor.Undo.RecordObject(target, "Fit Menu To Screen");
+#endif
+    }
+
     // ---------------- Editor ----------------
 
 #if UNITY_EDITOR
@@ -885,6 +945,7 @@ public partial class DataManager : MonoBehaviour
                 UnityEditor.Undo.DestroyObjectImmediate(dataRoot.GetChild(i).gameObject);
         }
 
+        FitToScreen();
         menu = FindMenu();
         rows.AddRange(DefineRows());
         try
@@ -920,6 +981,13 @@ public partial class DataManager : MonoBehaviour
             sceneLabel = helpLine = rocketSummary = windSummary = windTable = null;
             fontSource = null;
         }
+    }
+
+    [ContextMenu("Fit Menu To Screen")]
+    void FitMenuToScreen()
+    {
+        FitToScreen();
+        if (dataRoot != null) UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(dataRoot.gameObject.scene);
     }
 
     [ContextMenu("Find Wind Profiles")]

@@ -34,7 +34,8 @@ public class UIManager : MonoBehaviour
 
     void OnGUI()
     {
-        if (rocketManager == null)
+        // Hidden while paused: OnGUI draws over the canvas, so it would cover the pause screen.
+        if (rocketManager == null || PauseMenu.IsPaused)
         {
             return;
         }

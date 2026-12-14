@@ -7,10 +7,6 @@ public class Destruction : MonoBehaviour
 
     RocketManager rocketManager;
     Rigidbody rocketRigidbody;
-    Vector3 originalPosition;
-    Quaternion originalRotation;
-    bool originalIsKinematic;
-    bool originalManagerEnabled;
     bool isDestroyed;
     GUIStyle messageStyle;
 
@@ -31,19 +27,24 @@ public class Destruction : MonoBehaviour
             enabled = false;
             return;
         }
+    }
 
-        originalPosition = rocketRigidbody.position;
-        originalRotation = rocketRigidbody.rotation;
-        originalIsKinematic = rocketRigidbody.isKinematic;
-        originalManagerEnabled = rocketManager.enabled;
+    void OnEnable()
+    {
+        if (rocketManager != null) rocketManager.RocketReset += OnRocketReset;
+    }
+
+    void OnDisable()
+    {
+        if (rocketManager != null) rocketManager.RocketReset -= OnRocketReset;
     }
 
     void Update()
     {
-        if (isDestroyed && Keyboard.current != null &&
+        if (isDestroyed && !PauseMenu.BlocksInput && Keyboard.current != null &&
             Keyboard.current[Key.Enter].wasPressedThisFrame)
         {
-            ResetRocket();
+            rocketManager.ResetRocket();
         }
     }
 
@@ -67,7 +68,7 @@ public class Destruction : MonoBehaviour
     /// </summary>
     void OnGUI()
     {
-        if (!isDestroyed)
+        if (!isDestroyed || PauseMenu.IsPaused)
         {
             return;
         }
@@ -95,16 +96,10 @@ public class Destruction : MonoBehaviour
     }
 
     /// <summary>
-    /// Reset the rocket to its original position, rotation, and state.
+    /// Clears the crash screen whenever the rocket is reset (ENTER here, or DebugManager's R key).
     /// </summary>
-    void ResetRocket()
+    void OnRocketReset()
     {
-        rocketRigidbody.position = originalPosition;
-        rocketRigidbody.rotation = originalRotation;
-        rocketRigidbody.linearVelocity = Vector3.zero;
-        rocketRigidbody.angularVelocity = Vector3.zero;
-        rocketRigidbody.isKinematic = originalIsKinematic;
-        rocketManager.enabled = originalManagerEnabled;
         isDestroyed = false;
     }
 }
