@@ -388,7 +388,6 @@ public partial class DataManager : MonoBehaviour
     const float SunY = 0.15f * 1080f, SunSize = 56f, SunGap = 12f, CentreLineWidth = 2f;
     const string SunSpritePath = "Assets/4_Visuals/UI/DataSun.png";
     const float ActionY = -322f, ActionSpacing = 300f, ActionWidth = 260f, ActionFontSize = 30f;
-    static readonly Vector2 HintPosition = new Vector2(961f, -426f);   // where the menu's FooterRight sits
 
     static readonly Vector2 Centre = new Vector2(0.5f, 0.5f);
     static readonly Vector2 TopLeft = new Vector2(0f, 1f);
@@ -434,7 +433,9 @@ public partial class DataManager : MonoBehaviour
 
         helpLine = Label("HelpLine", dataRoot, Centre, MiddleLeft, new Vector2(ContentLeft, HelpY), new Vector2(contentWidth, 30f),
                          20f, secondaryColor, TextAlignmentOptions.Left, "");
-        Label("ControlsHint", dataRoot, Centre, new Vector2(1f, 0f), HintPosition, new Vector2(1400f, 32f),
+        // Pinned to the screen's bottom-right corner, in the menu's FooterRight spot (see PinBorderToScreenEdges).
+        Label("ControlsHint", dataRoot, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-BorderTextInsetX, BorderTextInsetY),
+              new Vector2(1400f, 32f),
               20f, secondaryColor, TextAlignmentOptions.Right, ControlsText);
 
         foreach (Row row in rows)
@@ -736,7 +737,7 @@ public partial class DataManager : MonoBehaviour
         for (int i = 0; i < rows.Count; i++)
         {
             TMP_Text line = rows[i].text;
-            if (line == null || !IsShown(rows[i]) || !RectTransformUtility.RectangleContainsScreenPoint(line.rectTransform, position, null)) continue;
+            if (line == null || !IsShown(rows[i]) || !Utils.IsPointerOver(line, position)) continue;
 
             if (selected != i && (moved || click)) Select(i);
             if (mouse.leftButton.wasPressedThisFrame) { if (rows[i].kind == RowKind.Action) Press(i); else Adjust(i, 1); }
@@ -857,13 +858,22 @@ public partial class DataManager : MonoBehaviour
     // ---------------- Screen fit ----------------
 
     const string FrameName = "UIFrame";
+    const string BackgroundName = "Background";
     static readonly Vector2 ReferenceResolution = new Vector2(1920f, 1080f);
 
+    // Distance of the border pieces from the screen edges, in canvas units (1080 = screen height at 16:9).
+    const float BorderCornerInset = 32f;                           // corner brackets
+    const float BorderTextInsetX = 64f, BorderTextInsetY = 56f;    // header / footer text and the data screen's hint
+    const float BorderRuleInsetX = 64f, BorderRuleInsetY = 104f;   // header / footer rule lines
+
     /// <summary>
-    /// Makes the menu canvas lay out at exactly 1920x1080 units on any window shape. The scaler's Expand mode shrinks
-    /// the UI until a 1920x1080 area fits on screen (bars at the sides or top/bottom on other shapes), and everything
-    /// under the canvas moves into UIFrame, that 1920x1080 area, so corner-pinned pieces stay inside it too.
-    /// Safe to call again: once UIFrame holds everything, it changes nothing.
+    /// Makes the main menu fill the window at any size and shape:
+    /// - the Canvas Scaler scales with screen size from 1920x1080 (Expand), so at 16:9 the menu is exactly as designed
+    ///   and on other shapes the canvas gets wider or taller rather than cutting anything off;
+    /// - UIFrame fills the whole canvas, and Background fills it too (FillBackground);
+    /// - the border (corner brackets, header / footer text and rules) is pinned to the screen edges (PinBorderToScreenEdges);
+    /// - the menu content (scene list, data screen) stays centred and full size.
+    /// Safe to call again. Works with the canvas in Screen Space - Overlay or Screen Space - Camera.
     /// </summary>
     void FitToScreen()
     {
@@ -890,13 +900,12 @@ public partial class DataManager : MonoBehaviour
 #endif
         }
         else if (undo) RecordUndo(frame);
-        frame.anchorMin = frame.anchorMax = frame.pivot = new Vector2(0.5f, 0.5f);
-        frame.anchoredPosition = Vector2.zero;
-        frame.sizeDelta = ReferenceResolution;
+        Stretch(frame);
         frame.SetAsFirstSibling();
+        RectTransform background = FillBackground(root);
 
         var children = new List<Transform>();
-        foreach (Transform child in root) if (child != frame) children.Add(child);
+        foreach (Transform child in root) if (child != frame && child != background) children.Add(child);
         foreach (Transform child in children)   // in order, so the draw order is kept
         {
 #if UNITY_EDITOR
@@ -904,6 +913,131 @@ public partial class DataManager : MonoBehaviour
 #endif
             child.SetParent(frame, false);
         }
+
+        PinBorderToScreenEdges(frame);
+    }
+
+    /// <summary>
+    /// Pins the main menu's border to the screen edges: Decoration (and its Corners group) is stretched over the whole
+    /// screen, the corner brackets go to the screen corners, the header and footer text to the top and bottom corners,
+    /// and the rule lines span the screen width, each BorderXInset in from the edge. The data screen's ControlsHint takes
+    /// the FooterRight spot. Other pieces (MenuLabel, MenuAccent and the data screen) keep their place on the centred grid.
+    /// </summary>
+    void PinBorderToScreenEdges(RectTransform frame)
+    {
+        if (dataRoot != null && dataRoot.IsChildOf(frame))
+        {
+            StretchKeepingChildren(dataRoot);
+            Pin(dataRoot.Find("ControlsHint"), new Vector2(1f, 0f), new Vector2(-BorderTextInsetX, BorderTextInsetY));
+        }
+
+        var decoration = frame.Find("Decoration") as RectTransform;
+        if (decoration == null) return;
+        StretchKeepingChildren(decoration);
+
+        Pin(decoration.Find("HeaderLeft"), new Vector2(0f, 1f), new Vector2(BorderTextInsetX, -BorderTextInsetY));
+        Pin(decoration.Find("StatusLine"), new Vector2(1f, 1f), new Vector2(-BorderTextInsetX, -BorderTextInsetY));
+        Pin(decoration.Find("FooterLeft"), new Vector2(0f, 0f), new Vector2(BorderTextInsetX, BorderTextInsetY));
+        Pin(decoration.Find("FooterRight"), new Vector2(1f, 0f), new Vector2(-BorderTextInsetX, BorderTextInsetY));
+        PinRule(decoration.Find("HeaderRule"), 1f, -BorderRuleInsetY);
+        PinRule(decoration.Find("FooterRule"), 0f, BorderRuleInsetY);
+
+        var corners = decoration.Find("Corners") as RectTransform;
+        if (corners == null) return;
+        StretchKeepingChildren(corners);
+        foreach (RectTransform bracket in corners)
+        {
+            // CornerTL_H, CornerBR_V, ...: the two letters after "Corner" say which screen corner it belongs to.
+            int at = bracket.name.IndexOf("Corner", StringComparison.Ordinal);
+            if (at < 0 || bracket.name.Length < at + 8) continue;
+            string corner = bracket.name.Substring(at + 6, 2);
+            var anchor = new Vector2(corner[1] == 'R' ? 1f : 0f, corner[0] == 'B' ? 0f : 1f);
+            var inward = new Vector2(anchor.x > 0.5f ? -1f : 1f, anchor.y > 0.5f ? -1f : 1f);
+            Pin(bracket, anchor, inward * BorderCornerInset);
+        }
+    }
+
+    // Anchors a piece to a point of its (screen-filling) parent, e.g. (0,1) = top-left, with the pivot on the same
+    // point, so position is the inset from that corner. Size is kept.
+    static void Pin(Transform piece, Vector2 anchor, Vector2 position)
+    {
+        if (!(piece is RectTransform rect)) return;
+        if (!Application.isPlaying) RecordUndo(rect);
+        Vector2 size = rect.rect.size;
+        rect.anchorMin = rect.anchorMax = rect.pivot = anchor;
+        rect.sizeDelta = size;
+        rect.anchoredPosition = position;
+    }
+
+    // A one-unit-high line across the screen width, BorderRuleInsetX in from each side, y from the top (1) or bottom (0).
+    static void PinRule(Transform piece, float edge, float y)
+    {
+        if (!(piece is RectTransform rect)) return;
+        if (!Application.isPlaying) RecordUndo(rect);
+        float height = rect.rect.height;
+        rect.anchorMin = new Vector2(0f, edge);
+        rect.anchorMax = new Vector2(1f, edge);
+        rect.pivot = new Vector2(0.5f, edge);
+        rect.sizeDelta = new Vector2(-BorderRuleInsetX * 2f, height);
+        rect.anchoredPosition = new Vector2(0f, y);
+    }
+
+    // Stretches a group over its parent without moving what's in it: children pinned to a point of the group (e.g. the
+    // left edge of the old 100x100 box) are first re-anchored to its centre at the same spot. Stretched children and ones
+    // already anchored to the centre are left alone. Running it again changes nothing.
+    static void StretchKeepingChildren(RectTransform group)
+    {
+        if (!Application.isPlaying) RecordUndo(group);
+        Vector2 groupSize = group.rect.size;
+        Vector2 centre = new Vector2(0.5f, 0.5f);
+        foreach (RectTransform child in group)
+        {
+            if (child.anchorMin != child.anchorMax || child.anchorMin == centre) continue;
+            if (!Application.isPlaying) RecordUndo(child);
+            Vector2 offsetFromCentre = Vector2.Scale(child.anchorMin - centre, groupSize);
+            child.anchorMin = child.anchorMax = centre;
+            child.anchoredPosition += offsetFromCentre;
+        }
+        Stretch(group);
+    }
+
+    static void Stretch(RectTransform rect)
+    {
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
+        rect.pivot = new Vector2(0.5f, 0.5f);
+        rect.offsetMin = rect.offsetMax = Vector2.zero;
+    }
+
+    /// <summary>
+    /// Finds the menu's Background image (by name, anywhere under the canvas except the data screen) and makes it cover
+    /// the whole canvas: moved directly under the canvas, drawn first, stretched to all four edges. So it fills the window
+    /// at any shape, while the menu itself stays in the 16:9 UIFrame. Returns it, or null if there is none.
+    /// </summary>
+    RectTransform FillBackground(Transform canvasRoot)
+    {
+        RectTransform background = null;
+        foreach (RectTransform rect in canvasRoot.GetComponentsInChildren<RectTransform>(true))
+            if (rect.name == BackgroundName && (dataRoot == null || !rect.IsChildOf(dataRoot))) { background = rect; break; }
+        if (background == null) return null;
+
+        bool undo = !Application.isPlaying;
+        if (background.parent != canvasRoot)
+        {
+#if UNITY_EDITOR
+            if (undo) UnityEditor.Undo.SetTransformParent(background, canvasRoot, false, "Fit Menu To Screen");
+            else
+#endif
+            background.SetParent(canvasRoot, false);
+        }
+        if (undo) RecordUndo(background);
+        background.anchorMin = Vector2.zero;
+        background.anchorMax = Vector2.one;
+        background.pivot = new Vector2(0.5f, 0.5f);
+        background.offsetMin = background.offsetMax = Vector2.zero;
+        background.localScale = Vector3.one;
+        background.SetAsFirstSibling();   // behind UIFrame
+        return background;
     }
 
     static void RecordUndo(UnityEngine.Object target)

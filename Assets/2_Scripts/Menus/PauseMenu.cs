@@ -184,7 +184,7 @@ public partial class PauseMenu : MonoBehaviour
         for (int i = 0; i < optionLines.Length; i++)
         {
             TMP_Text line = optionLines[i];
-            if (line == null || !RectTransformUtility.RectangleContainsScreenPoint(line.rectTransform, position, null)) continue;
+            if (line == null || !Utils.IsPointerOver(line, position)) continue;
 
             if (selected != i && (moved || click))
             {
